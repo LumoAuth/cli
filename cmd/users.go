@@ -209,11 +209,23 @@ var usersCreateCmd = &cobra.Command{
 var usersUpdateCmd = &cobra.Command{
 	Use:   "update <user-id>",
 	Short: "Update a user",
-	Args:  cobra.ExactArgs(1),
+	Long: `Update a user. Only the fields you pass are changed.
+
+A new email address is a new way to sign in to the account. When you are signed
+in with 'lumo login' and change --email, the server requires a recent sign-in
+and a fresh MFA check of your own: pass the id of an approved step_up challenge
+with --mfa-challenge (organization API keys are not subject to step-up). The
+other fields do not need it.
+
+To set a password, use 'lumo users set-password'.`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient()
 		if err != nil {
 			return err
+		}
+		if challenge, _ := cmd.Flags().GetString("mfa-challenge"); challenge != "" {
+			c = c.WithHeader("X-MFA-Challenge", challenge)
 		}
 		p := getPrinter()
 
@@ -584,6 +596,7 @@ func init() {
 	usersUpdateCmd.Flags().String("picture", "", "Profile picture URL")
 	usersUpdateCmd.Flags().Bool("active", true, "Active status")
 	usersUpdateCmd.Flags().Bool("verified", false, "Email verified status")
+	usersUpdateCmd.Flags().String("mfa-challenge", "", "Id of an approved step_up MFA challenge (needed to change --email with 'lumo login' tokens)")
 
 	// Set password flags
 	usersSetPasswordCmd.Flags().String("password", "", "New password (required)")

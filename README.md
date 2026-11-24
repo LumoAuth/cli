@@ -606,11 +606,11 @@ Users, their sign-in factors and external identities, and the roles, groups and 
 lumo users list [--search "john"] [--role admin] [--blocked] [--page 1] [--limit 25]
 lumo users get <user-id-or-email>
 lumo users create --email user@example.com [--name "John Doe"] [--password pw] [--roles admin,editor]
-lumo users update <id> [--name "New Name"] [--email new@email.com]
+lumo users update <id> [--name "New Name"] [--email new@email.com] [--mfa-challenge <id>]
 lumo users delete <id>
 lumo users block <id>
 lumo users unblock <id>
-lumo users set-password <id> --password "newpassword"
+lumo users set-password <id> --password "newpassword" [--mfa-challenge <id>]
 
 lumo users authenticators list <user-id-or-email>          # ID, type, name, state, tier, default, last used, status
 lumo users authenticators remove <user-id> <authenticator-id> [--yes]   # for example totp:12, a lost phone
@@ -632,6 +632,8 @@ For a user who is locked out, issue a **temporary access code** with `lumo users
 - The reason is required. LumoAuth writes it to the audit log and shows it to the user.
 
 When you use a `lumo login` session, the server also asks for a new MFA check of your own. Pass the ID of an approved `step_up` challenge with `--mfa-challenge`. API keys do not need it.
+
+The same holds for `lumo users set-password` and for `lumo users update --email`. A new email address is a new way to sign in to the account. The other fields of `lumo users update` do not need the challenge. `lumo users update` does not set a password.
 
 `lumo users authenticators remove` revokes one factor. In a terminal it asks for confirmation; scripts must pass `--yes`. If MFA is required, the user enrolls again at the next sign-in.
 
