@@ -31,20 +31,24 @@ var socialListCmd = &cobra.Command{
 			p.PrintResult(json.RawMessage(resp))
 			return nil
 		}
+		// Field names of SocialProviderHandler::serialize().
 		var result struct {
 			Data []struct {
-				ID       interface{} `json:"id"`
-				Provider string      `json:"provider"`
-				Name     string      `json:"name"`
-				Active   bool        `json:"isActive"`
+				ID                 interface{} `json:"id"`
+				Provider           string      `json:"provider"`
+				DisplayName        string      `json:"displayName"`
+				Enabled            bool        `json:"enabled"`
+				EnableForOAuthApps bool        `json:"enableForOAuthApps"`
 			} `json:"data"`
 		}
-		json.Unmarshal(resp, &result)
+		if err := json.Unmarshal(resp, &result); err != nil {
+			return fmt.Errorf("unexpected response: %w", err)
+		}
 		rows := make([][]string, len(result.Data))
 		for i, s := range result.Data {
-			rows[i] = []string{fmt.Sprintf("%v", s.ID), s.Provider, s.Name, boolIcon(s.Active)}
+			rows[i] = []string{fmt.Sprintf("%v", s.ID), s.Provider, s.DisplayName, boolIcon(s.Enabled), boolIcon(s.EnableForOAuthApps)}
 		}
-		p.PrintTable([]string{"ID", "Provider", "Name", "Active"}, rows)
+		p.PrintTable([]string{"ID", "Provider", "Name", "Enabled", "For OAuth apps"}, rows)
 		return nil
 	},
 }

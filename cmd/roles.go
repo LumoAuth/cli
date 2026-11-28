@@ -116,6 +116,13 @@ var rolesCreateCmd = &cobra.Command{
 		}
 
 		body := map[string]interface{}{"name": name}
+		if cmd.Flags().Changed("slug") {
+			slug, _ := cmd.Flags().GetString("slug")
+			if strings.TrimSpace(slug) == "" || strings.ContainsAny(slug, " \t") {
+				return fmt.Errorf("--slug must be a non-empty slug without spaces, such as invoice-approver")
+			}
+			body["slug"] = slug
+		}
 		if v, _ := cmd.Flags().GetString("description"); v != "" {
 			body["description"] = v
 		}
@@ -133,6 +140,16 @@ var rolesCreateCmd = &cobra.Command{
 
 		if !p.IsTable() {
 			p.PrintResult(json.RawMessage(resp))
+			return nil
+		}
+		var created struct {
+			Data struct {
+				Slug string `json:"slug"`
+			} `json:"data"`
+		}
+		_ = json.Unmarshal(resp, &created)
+		if created.Data.Slug != "" {
+			p.PrintSuccess(fmt.Sprintf("Role '%s' created (slug %s)", name, created.Data.Slug))
 			return nil
 		}
 		p.PrintSuccess(fmt.Sprintf("Role '%s' created", name))
@@ -261,6 +278,7 @@ func init() {
 	rolesListCmd.Flags().Int("limit", 25, "Results per page")
 
 	rolesCreateCmd.Flags().String("name", "", "Role name (required)")
+	rolesCreateCmd.Flags().String("slug", "", "Role slug, the stable id for scripts and tokens (default: derived from the name)")
 	rolesCreateCmd.Flags().String("description", "", "Role description")
 	rolesCreateCmd.Flags().StringSlice("permissions", nil, "Permission slugs to assign")
 

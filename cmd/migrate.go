@@ -22,7 +22,7 @@ import (
 var migrateCmd = &cobra.Command{
 	Use:   "migrate",
 	Short: "Import users + clients from another identity provider",
-	Long: `Migrate from another IDP into the current LumoAuth tenant. Each
+	Long: `Migrate from another IDP into the current LumoAuth organization. Each
 sub-command takes an export file from the source IDP and replays it
 against the LumoAuth Admin API. Idempotent — re-runs skip rows that
 already exist.`,
@@ -32,15 +32,16 @@ var migrateAuth0Cmd = &cobra.Command{
 	Use:   "auth0",
 	Short: "Import users from an Auth0 bulk export",
 	Long: `Reads an Auth0 bulk-user-import JSON file and creates each user in the
-current LumoAuth tenant via the Admin API. Skips users whose email
+current LumoAuth organization via the Admin API. Skips users whose email
 already exists (409 from the API). Designed to be re-runnable.
 
 Auth0 export format reference:
   https://auth0.com/docs/manage-users/user-migration/bulk-user-imports#users-import-schema
 
 Typical workflow:
-  1. In Auth0, run a Users export job (Tenant Settings → Import / Export
-     Users → Export users) and download the JSON file.
+  1. In the Auth0 Dashboard, run a bulk user export in JSON format (User
+     Management → Users → Import/Export Users → Export Users) and download
+     the file.
   2. Run:  lumo migrate auth0 --file users.json --org acme-corp
   3. Review the per-row outcome printed to stderr; the summary line is
      also printed to stdout for scripting.
@@ -176,7 +177,7 @@ func runMigrateAuth0(cmd *cobra.Command, args []string) error {
 			fmt.Fprintln(os.Stderr, "  --send-reset: each newly created user is sent a password-reset email")
 		}
 	}
-	fmt.Fprintf(os.Stderr, "  Target tenant: %s\n  Base URL:      %s\n  Concurrency:   %d\n\n",
+	fmt.Fprintf(os.Stderr, "  Target organization: %s\n  Base URL:            %s\n  Concurrency:         %d\n\n",
 		cfg.OrgID, cfg.BaseURL, migrateAuth0Concurrent)
 
 	transport := &http.Transport{}

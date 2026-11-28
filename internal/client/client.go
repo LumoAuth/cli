@@ -46,6 +46,9 @@ type Client struct {
 	method     AuthMethod
 	// extraHeaders are sent on every request from this client (see WithHeader).
 	extraHeaders map[string]string
+	// typedPaths marks a client whose request paths the person typed
+	// ('lumo api'); see WithTypedPaths.
+	typedPaths bool
 }
 
 // APIError is a structured error from the API, enriched with a hint that
@@ -71,6 +74,9 @@ type APIError struct {
 	Feature string
 	Limit   string
 	Upgrade map[string]string
+	// TypedPath is true when the person typed the request path ('lumo api'),
+	// so that a 404 hint can explain how the CLI resolves paths.
+	TypedPath bool
 }
 
 func (e *APIError) Error() string {
@@ -189,7 +195,10 @@ func (e *APIError) Hint() string {
 		}
 		return "Permission denied. Run 'lumo doctor' to see what this credential can reach."
 	case 404:
-		return "Nothing at that path for organization '" + orDefault(e.OrgID, "<org>") + "'. Check the id and --org; 'lumo api' paths are relative to /orgs/<org>/api/v1/admin unless they start with /orgs or /api."
+		if e.TypedPath {
+			return "Nothing at that path for organization '" + orDefault(e.OrgID, "<org>") + "'. Check the id and --org; 'lumo api' paths are relative to /orgs/<org>/api/v1/admin unless they start with /orgs or /api."
+		}
+		return "Nothing with that id in organization '" + orDefault(e.OrgID, "<org>") + "'. Check the id, and that --org names the organization that holds it."
 	case 400:
 		if keys := e.RejectedKeys(); len(keys) > 0 {
 			return "Rejected settings key(s): " + strings.Join(keys, ", ") + ". Only the documented, non-security keys are writable through the API; nothing was saved."
@@ -364,6 +373,16 @@ func (c *Client) WithHeader(name, value string) *Client {
 		cp.extraHeaders[k] = v
 	}
 	cp.extraHeaders[name] = value
+	return &cp
+}
+
+// WithTypedPaths returns a copy of the client for requests whose path the
+// person typed ('lumo api'): its errors carry TypedPath, so that a 404 hint
+// explains how paths are resolved. Commands that build their own paths do
+// not use it.
+func (c *Client) WithTypedPaths() *Client {
+	cp := *c
+	cp.typedPaths = true
 	return &cp
 }
 
@@ -574,7 +593,7 @@ func (c *Client) send(method, fullURL string, payload []byte) (*http.Response, [
 }
 
 func (c *Client) apiError(status int, method, fullURL string, body []byte) *APIError {
-	apiErr := &APIError{StatusCode: status, Method: method, Auth: c.method, BaseURL: c.cfg.BaseURL, OrgID: c.cfg.OrgID}
+	apiErr := &APIError{StatusCode: status, Method: method, Auth: c.method, BaseURL: c.cfg.BaseURL, OrgID: c.cfg.OrgID, TypedPath: c.typedPaths}
 	if u, err := url.Parse(fullURL); err == nil {
 		apiErr.Path = u.Path
 	}

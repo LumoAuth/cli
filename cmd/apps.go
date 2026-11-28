@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -111,9 +112,10 @@ var appsCreateCmd = &cobra.Command{
 			return fmt.Errorf("--name is required")
 		}
 
-		body := map[string]interface{}{"name": name}
-		if v, _ := cmd.Flags().GetString("type"); v != "" {
-			body["applicationType"] = v
+		typ, _ := cmd.Flags().GetString("type")
+		body, err := appCreateBody(name, typ)
+		if err != nil {
+			return err
 		}
 		if v, _ := cmd.Flags().GetStringSlice("redirect-uris"); len(v) > 0 {
 			body["redirectUris"] = v
@@ -131,9 +133,52 @@ var appsCreateCmd = &cobra.Command{
 			p.PrintResult(json.RawMessage(resp))
 			return nil
 		}
-		p.PrintSuccess(fmt.Sprintf("Application '%s' created", name))
+		// The create answer is the only place where the client secret
+		// appears, so a table must show it too.
+		var created struct {
+			Data struct {
+				ClientID string `json:"clientId"`
+				IsPublic bool   `json:"isPublic"`
+				Secret   string `json:"secret"`
+			} `json:"data"`
+		}
+		_ = json.Unmarshal(resp, &created)
+		kind := "confidential"
+		if created.Data.IsPublic {
+			kind = "public"
+		}
+		p.PrintSuccess(fmt.Sprintf("Application '%s' created (%s client)", name, kind))
+		if created.Data.ClientID != "" {
+			fmt.Printf("Client ID:     %s\n", created.Data.ClientID)
+		}
+		if created.Data.Secret != "" {
+			fmt.Printf("Client secret: %s\n", created.Data.Secret)
+			p.PrintNote("Store the client secret now. LumoAuth does not show it again.")
+		} else if created.Data.IsPublic {
+			p.PrintNote("A public client has no client secret: it signs in with PKCE.")
+		}
 		return nil
 	},
+}
+
+// appCreateBody turns --type into the fields that POST /clients reads: a
+// single-page or native app is a public client (`isConfidential: false`, no
+// secret, PKCE), a web app or m2m service a confidential one, and m2m uses
+// the client credentials grant.
+func appCreateBody(name, typ string) (map[string]interface{}, error) {
+	body := map[string]interface{}{"name": name}
+	switch strings.ToLower(strings.TrimSpace(typ)) {
+	case "", "web":
+		body["isConfidential"] = true
+	case "spa", "native":
+		body["isConfidential"] = false
+	case "m2m":
+		body["isConfidential"] = true
+		body["grantTypes"] = []string{"client_credentials"}
+	default:
+		return nil, fmt.Errorf("--type must be web, spa, native or m2m (got %q)", typ)
+	}
+	return body, nil
 }
 
 var appsUpdateCmd = &cobra.Command{
@@ -223,7 +268,7 @@ func init() {
 	appsListCmd.Flags().Int("limit", 25, "Results per page")
 
 	appsCreateCmd.Flags().String("name", "", "Application name (required)")
-	appsCreateCmd.Flags().String("type", "web", "Application type: web, spa, native, m2m")
+	appsCreateCmd.Flags().String("type", "web", "Application type: web (confidential, with a secret), spa or native (public: no secret, PKCE), m2m (confidential, client credentials grant)")
 	appsCreateCmd.Flags().StringSlice("redirect-uris", nil, "Redirect URIs")
 	appsCreateCmd.Flags().StringSlice("grant-types", nil, "Grant types")
 

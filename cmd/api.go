@@ -21,7 +21,9 @@ Paths are resolved the way you would expect:
   --raw /anything             → <base-url>/anything
 
 The response is printed as returned (JSON), or rendered as a table in a terminal.
-Use -o json in scripts; the exit code follows the HTTP status (see 'lumo --help').
+A body that is not JSON, such as a CSV export, is printed unchanged in every
+output format. Use -o json in scripts; the exit code follows the HTTP status
+(see 'lumo --help').
 
 Examples:
   lumo api GET /users --query search=jane --query limit=5
@@ -35,6 +37,8 @@ Examples:
 		if err != nil {
 			return err
 		}
+		// The person typed the path: a 404 hint explains path resolution.
+		c = c.WithTypedPaths()
 
 		method := strings.ToUpper(args[0])
 		path := args[1]

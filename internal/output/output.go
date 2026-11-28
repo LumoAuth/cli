@@ -47,7 +47,14 @@ func newPrinter(format string, quiet, terminal bool) *Printer {
 
 // PrintResult outputs data in the configured format.
 // In table mode, auto-detects whether data is an object (key-value) or array (table rows).
+// A raw response body that is not JSON (a CSV export, plain text) is written
+// to stdout unchanged in every format: no format can render it, and dropping
+// it would print nothing.
 func (p *Printer) PrintResult(data interface{}) {
+	if raw, ok := data.(json.RawMessage); ok && len(raw) > 0 && !json.Valid(raw) {
+		p.printRaw(raw)
+		return
+	}
 	switch p.format {
 	case FormatJSON:
 		p.printJSON(data)
@@ -317,6 +324,14 @@ func (p *Printer) IsJSON() bool {
 // IsTable returns true if the output format is table.
 func (p *Printer) IsTable() bool {
 	return p.format == FormatTable
+}
+
+// printRaw writes a body as it came; on a terminal it ends the last line.
+func (p *Printer) printRaw(raw []byte) {
+	_, _ = os.Stdout.Write(raw)
+	if raw[len(raw)-1] != '\n' && isTerminal() {
+		fmt.Fprintln(os.Stdout)
+	}
 }
 
 func (p *Printer) printJSON(data interface{}) {

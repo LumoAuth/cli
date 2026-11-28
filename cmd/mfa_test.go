@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"reflect"
 	"strings"
@@ -19,6 +20,7 @@ import (
 type recordedRequest struct {
 	Method string
 	Path   string
+	Query  url.Values
 	Body   map[string]interface{}
 	Header http.Header
 }
@@ -52,7 +54,7 @@ func runAgainstFakeServer(t *testing.T, status int, response string, args ...str
 	var reqs []recordedRequest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		raw, _ := io.ReadAll(r.Body)
-		rec := recordedRequest{Method: r.Method, Path: r.URL.Path, Header: r.Header.Clone()}
+		rec := recordedRequest{Method: r.Method, Path: r.URL.Path, Query: r.URL.Query(), Header: r.Header.Clone()}
 		if len(raw) > 0 {
 			if err := json.Unmarshal(raw, &rec.Body); err != nil {
 				t.Errorf("request body is not a JSON object: %s", raw)

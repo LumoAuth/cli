@@ -88,6 +88,7 @@ Every command has the form `lumo <resource> <verb>`. Some common tasks:
 | Start a Next.js app that signs in with your organization | `lumo init --framework next` |
 | Check an Auth0 export before you import it | `lumo migrate auth0 --file users.json --dry-run` |
 | Export the October audit log as CSV | `lumo logs export --export-format csv --from 2026-10-01 --to 2026-10-31` |
+| Find the failed sign-ins of a person | `lumo logs list --event-type login.failed --target <user-id>` |
 | Call an Admin API endpoint that has no command | `lumo api GET /users --query search=jane` |
 
 > [!TIP]
@@ -412,7 +413,7 @@ Every command has the form `lumo <resource> <verb>`. For the full list, run `lum
 | Session and setup | [`login`](#login--logout--whoami) · `logout` · `whoami` · [`doctor`](#doctor) · [`profile`](#profile--named-credential-profiles) · [`config`](#config-file-format) · [`upgrade`](#upgrade) · [`completion`](#shell-completions) |
 | Developer loop | [`dev`](#dev--sandbox-organizations) · [`tunnel`](#tunnel--forward-webhooks-to-localhost) · [`init`](#init--create-a-starter-project) |
 | Organization | [`org`](#org--organization-profile-and-settings) · [`settings`](#settings) · [`mfa`](#mfa--mfa-policy-and-coverage) · [`social`](#social--social-login-providers) |
-| People and access | [`users`](#users) · [`identities`](#federated-identities-saml--ldap-relink) · [`roles`](#roles) · [`groups`](#groups) · [`permissions`](#permissions) |
+| People and access | [`users`](#users) · [`identities`](#federated-identities-saml--openid-connect--ldap) · [`roles`](#roles) · [`groups`](#groups) · [`permissions`](#permissions) |
 | Apps and agents | [`apps`](#apps--oauth-applications) · [`agents`](#agents--ai-agents) · [`mcp`](#mcp--mcp-servers) · [`sessions` / `tokens`](#sessions--tokens) |
 | Events | [`webhooks`](#webhooks) · [`logs`](#logs--audit-logs) |
 | Migration | [`migrate`](#migrate--import-from-auth0) |
@@ -509,10 +510,12 @@ lumo tunnel --to http://localhost:8000/hooks --filter user.created --filter user
 
 1. `lumo` asks the server to register a temporary `tunnel://<session>` webhook for all events (`*`).
 2. `lumo` opens an SSE stream of the deliveries for that webhook.
-3. `lumo` sends each event as a POST to the `--to` URL, with the `X-LumoAuth-Event` and `X-LumoAuth-Delivery` headers.
-4. When you press Ctrl+C, the server deletes the tunnel webhook.
+3. `lumo` sends each event as a POST to the `--to` URL: the same request as a real delivery, with the `{event, timestamp, tenant, data}` envelope as the body (byte for byte) and the `X-LumoAuth-Event`, `X-LumoAuth-Delivery`, `X-LumoAuth-Timestamp` and `X-LumoAuth-Signature` headers. The signature is made with the tunnel's own signing secret, which `lumo tunnel` prints once when it opens (`Signing secret: …`). Give that secret to your handler, and it verifies tunnel events as it verifies real ones. Each tunnel has a new secret, and the timestamp is the server's signing time.
 
-The server ends each stream after a maximum time, and `lumo` then connects again.
+   An event that the server stored without its request (a LumoAuth server that does not sign tunnel events yet) goes out unsigned, with the event's data only as the body, and `lumo` marks it `unsigned` in its output.
+4. When you press Ctrl+C, `lumo` stops at once and the server deletes the tunnel webhook.
+
+The stream has no time limit of its own. The server ends each stream after 10 minutes and sends a heartbeat about every 15 seconds while no event arrives. `lumo` connects again when the server ends the stream, or when the stream stays silent for 45 seconds.
 
 #### `init` — Create a starter project
 
@@ -535,6 +538,13 @@ lumo init --framework go
 The project installs the SDK from its public registry: npm, PyPI or the Go proxy. To work on the SDK itself, pass `--sdk-path` or set `LUMO_SDK_PATH`. Point it at a LumoAuth source checkout, the folder that holds `sdk-js`, `sdk-python` and `sdk-go`. The project then installs the SDK from those local sources.
 
 `lumo init` does not change existing files unless you pass `--force`.
+
+Two settings on the OAuth client, also on the Starter App:
+
+- Express, FastAPI and Go: register `http://localhost:3000/` (the `APP_URL` of `.env` followed by `/`) as a post-logout redirect URI. **Sign out** ends the LumoAuth session too, and with the registered address it comes back to the app.
+- Go: set the access token format to **Opaque tokens**. `lumo-auth-go` keeps the tokens in a session cookie of at most 4,096 characters, which a JWT access token overflows.
+
+The README of each starter shows where to set them in the portal.
 
 ### Organization
 
@@ -565,7 +575,7 @@ lumo settings update branding --set primary_color="#5865F2" --set logo_url="http
 lumo settings update scim --data '{"allow_user_deletion": false}'
 ```
 
-The areas are `general`, `authentication` (`auth`), `security`, `email`, `branding`, `scim` and `organization` (`org`, `tenant`). You can repeat `--set key=value`, and dotted keys nest. The MFA requirement and factors are no longer `auth` settings. Use `lumo mfa policy set`.
+The areas are `general`, `authentication` (`auth`), `security`, `email`, `branding`, `scim` and `organization` (`org`). You can repeat `--set key=value`, and dotted keys nest. The MFA requirement and factors are no longer `auth` settings. Use `lumo mfa policy set`.
 
 #### `mfa` — MFA policy and coverage
 
@@ -637,13 +647,14 @@ The same holds for `lumo users set-password` and for `lumo users update --email`
 
 `lumo users authenticators remove` revokes one factor. In a terminal it asks for confirmation; scripts must pass `--yes`. If MFA is required, the user enrolls again at the next sign-in.
 
-#### Federated identities (SAML / LDAP relink)
+#### Federated identities (SAML / OpenID Connect / LDAP)
 
 ```bash
-lumo users identities list <user-id-or-email>                     # SAML IdP + NameID, LDAP directory + DN, social links
+lumo users identities list <user-id-or-email>                     # SAML IdP + NameID, OpenID Connect connection + subject, LDAP directory + DN, social links
 lumo users identities link <user> --saml-idp <idp-id> --name-id <nameid> [--mfa-challenge <id>]
+lumo users identities link <user> --oidc-idp <connection-id> --subject <subject> [--mfa-challenge <id>]
 lumo users identities link <user> --ldap-config <id> [--dn "uid=jane,ou=people,dc=acme,dc=com"] [--ldap-only] [--mfa-challenge <id>]
-lumo users identities unlink <user> --type saml|ldap|social [--yes] [--mfa-challenge <id>]
+lumo users identities unlink <user> --type saml|oidc|ldap|social [--yes] [--mfa-challenge <id>]
 
 lumo identities legacy-saml [--idp <idp-id>]                      # users with a legacy bare-NameID SAML link
 lumo identities legacy-saml --idp <idp-id> --relink --dry-run     # preview
@@ -652,6 +663,7 @@ lumo identities legacy-saml --idp <idp-id> --relink [--user <id> ...] --yes
 
 A link sets which external identity signs in as the user. So when you link or unlink an identity, LumoAuth signs the user out everywhere, sends them an email and writes an audit event (`identity.link.created`, `identity.link.removed` or `identity.link.bulk_relinked`). You cannot change the links of an account that has permissions that you do not have.
 
+- `--subject` is the value of the OpenID Connect connection's user identifier claim for the user. A person signs in through an enterprise OpenID Connect connection only after this link exists.
 - Without `--dn`, the server looks up the directory entry by the user's email, then by the username.
 - `--ldap-only` also turns off the local password.
 - A `409` (`identity_conflict`) means that another user already has that identity, or that the user has a link to another federated source. Unlink that source first.
@@ -664,7 +676,7 @@ Some SAML links are older than the binding to one IdP. While the organization ha
 ```bash
 lumo roles list
 lumo roles get <id-or-slug>
-lumo roles create --name "Editor" [--description "..."] [--permissions doc.edit,doc.view]
+lumo roles create --name "Editor" [--slug editor] [--description "..."] [--permissions doc.edit,doc.view]   # without --slug the slug comes from the name
 lumo roles update <id> [--name "New Name"] [--permissions p1,p2]
 lumo roles delete <id>
 ```
@@ -683,7 +695,14 @@ lumo groups delete <id>
 lumo groups members list <group-id>
 lumo groups members add <group-id> --users user1,user2
 lumo groups members remove <group-id> --users user1,user2
+
+lumo groups roles get <group-id-or-slug>                                   # alias: list
+lumo groups roles set <group-id-or-slug> --roles invoice-approver,report-viewer   # replaces the group's roles
+lumo groups roles add <group-id-or-slug> <role-id-or-slug>
+lumo groups roles remove <group-id-or-slug> <role-id-or-slug>
 ```
+
+Every member of a group holds the group's roles. You can give a group only a role whose permissions you may grant; otherwise the server answers `403` and changes nothing. `roles set` keeps the roles that you could not grant on the group.
 
 #### Permissions
 
@@ -710,6 +729,8 @@ lumo apps delete <id>
 lumo apps rotate-secret <id>
 ```
 
+`--type` decides the kind of client. `web` (the default) is a confidential client with a client secret. `spa` and `native` are public clients: they have no secret and sign in with PKCE. `m2m` is a confidential client with the client credentials grant. `apps create` prints the client secret once, also in a table, so store it at once.
+
 #### `agents` — AI agents
 
 ```bash
@@ -718,13 +739,16 @@ lumo agents get <agent-id>
 lumo agents create --name "My Agent" [--type api_key] [--capabilities read_data,write_data] [--key-expires-in-days 90]
 lumo agents update <id> [--name "Updated Agent"] [--key-expires-in-days 90]
 lumo agents delete <id>
-lumo agents enable <id>
-lumo agents disable <id>
+lumo agents suspend <id>      # status suspended (the API's POST /agents/{id}/disable)
+lumo agents deactivate <id>   # status inactive (POST /agents/{id}/deactivate)
+lumo agents enable <id>       # back to active (alias: activate)
 lumo agents rotate-credentials <id> [--key-expires-in-days 90 | --key-expires-at 2027-03-31 | --key-never-expires]
 lumo agents token <id> [--ttl 3600] [--scopes a,b] [--resource https://mcp.example.com/mcp]   # get a bearer token for a test
 ```
 
 `--type` is the identity type: `api_key` (the default), `client_secret`, `workload`, `aauth`, `private_key_jwt` or `custom`.
+
+`suspend` and `deactivate` both switch the agent off at once and revoke every live credential, token and grant of it. They record a different status: `suspend` sets `suspended` (stop an agent now, for example during an incident), `deactivate` sets `inactive` (take an agent out of use, as the dormancy rule does). `enable` brings either back. `lumo agents disable` is deprecated: it deactivates (status `inactive`), while the API's `/disable` route suspends.
 
 Set the lifetime of the agent's API key with one of three flags:
 
@@ -741,13 +765,22 @@ The effect of the flag depends on the command:
 #### `mcp` — MCP servers
 
 ```bash
-lumo mcp servers                       # list registered MCP servers (transport, scopes, basic scopes)
+lumo mcp servers                       # list registered MCP servers (transport, scopes, basic scopes); also: mcp servers list
+lumo mcp servers get <server-id>
+lumo mcp servers create --name "Invoices" --resource-uri https://invoices.example.com/mcp \
+  [--endpoint-url <url>] [--scopes invoices:read,invoices:refund] [--basic-scopes invoices:read] \
+  [--token-lifetime 3600] [--require-dpop] [--require-pkce=false] [--require-resource-param=false] \
+  [--transport http_streamable|http_sse|stdio] [--auth-mode oauth|none] \
+  [--tool-authorizer-client <client-id>] [--allowed-client <client-id>]
+lumo mcp servers delete <server-id>
 lumo mcp discovery <server-id>         # print the server's protected resource metadata
-lumo mcp test <server-id> <agent-id>   # get an agent token for the server and call it
+lumo mcp test <server-id> <agent-id> [--protocol-version auto|2026-07-28|2025-11-25|2025-06-18|2025-03-26]   # get an agent token for the server and call it
 lumo mcp check-tool <server-id> <tool> --subject agent:<agent-id> --client-id <server-client>
 ```
 
 `mcp test` gets a token with the server's Resource URI as its audience. Then it sends one stateless MCP 2026-07-28 request, `tools/list` by default. The request has the `MCP-Protocol-Version` and `Mcp-Method` headers, and the protocol version in `_meta`. You cannot test a server that requires DPoP this way.
+
+A server that does not speak 2026-07-28 refuses that request. A server on `@modelcontextprotocol/sdk` 1.x, for example, answers `400 Unsupported protocol version` and lists the versions that it speaks. `mcp test` then takes the newest of those versions that `lumo` speaks too (2025-11-25, 2025-06-18 or 2025-03-26), runs the `initialize` handshake, uses the version that the server answers, and sends the request in the session that the server opened. Pass `--protocol-version <version>` to use one version only.
 
 `mcp check-tool` makes the same check for each tool call as an MCP server does:
 
@@ -763,9 +796,11 @@ lumo sessions list [--user <user-id>]
 lumo sessions revoke <session-id>
 lumo sessions revoke-all --user <user-id>
 
-lumo tokens list [--user <user-id>] [--client <client-id>]
+lumo tokens list [--user <user-id>] [--client <client-id>]   # opaque access tokens only
 lumo tokens revoke <token-id>
 ```
+
+`tokens list` shows only opaque access tokens, the access tokens that LumoAuth stores. JWT access tokens and refresh tokens never appear, also while they are valid, so an application whose access token format is JWT shows no tokens.
 
 ### Events
 
@@ -779,6 +814,7 @@ lumo webhooks get <id>
 lumo webhooks create --url https://example.com/hook --events user.created,user.login
 lumo webhooks update <id> [--url "..." --rotate-secret] [--events e1,e2]
 lumo webhooks delete <id>
+lumo webhooks test <id>                # send one webhook.test event now; exit code 1 when the receiver does not answer 2xx
 
 lumo webhooks deliveries list <webhook-id> [--status pending|success|failed|dead_lettered] [--limit 50]
 lumo webhooks deliveries get <webhook-id> <delivery-id>
@@ -792,13 +828,14 @@ LumoAuth generates the signing secret of a new webhook. `webhooks create` prints
 #### `logs` — Audit logs
 
 ```bash
-lumo logs list [--action login] [--user <user-id>] [--from 2025-01-01] [--to 2025-12-31] [--status failure]
+lumo logs list [--event-type login.failed] [--action login] [--user <actor-id>] [--target <target-id>] [--target-type user] \
+  [--search <text>] [--severity warning] [--status failure] [--ip 203.0.113.7] [--trace-id <trace-id>] [--from 2025-01-01] [--to 2025-12-31]
 lumo logs get <log-id>
 lumo logs stats [--from 2025-01-01] [--to 2025-12-31]
-lumo logs export [--export-format csv|json] [--from ...] [--to ...]
+lumo logs export [--export-format csv|json] [the same filters as logs list]
 ```
 
-`--status` is the result of the event: `success`, `failure`, `pending` or `partial`. `--user` takes the user ID of the actor.
+`--event-type` takes an event type such as `user.created` or `agent.tool_call.reported`. `--action` takes the entry's action, a short verb that LumoAuth derives from the event type (`login`, `create`, `update`, `delete`, `grant`, `revoke`, …). Many event types have no action, so filter them with `--event-type`; `lumo` refuses an event type given to `--action`. `--status` is the result of the event: `success`, `failure`, `pending` or `partial`. `--user` takes the ID of the actor: the user, agent or API key that did it. `--target` takes the ID of the user or resource that the event is about. A failed sign-in has no actor, and the person is its target, so find a person's failed sign-ins with `lumo logs list --event-type login.failed --target <user-id>`. `--search` finds text in the event type, message, error message, actor, target name, client id or trace ID (case-sensitive). `--trace-id` finds the entries that the requests of one W3C trace wrote: pass the 32 hex characters of the trace ID or a whole `traceparent` value. The table shows the target too.
 
 `logs export` prints the file to standard output. Redirect it to save it: `lumo logs export --export-format csv > audit.csv`.
 
@@ -831,7 +868,10 @@ lumo api PATCH /organization --data '{"settings":{"allow_root_admin_login":false
 lumo api GET /orgs/<org>/api/v1/.well-known/openid-configuration   # absolute API path
 lumo api GET /api/v1/authz/check                                   # global API
 lumo api --raw GET /healthz                                        # relative to the base URL
+lumo api GET /audit-logs/export -Q format=csv > audit.csv          # a body that is not JSON is printed unchanged
 ```
+
+`lumo api` prints a JSON body in the output format that you chose. A body that is not JSON, such as a CSV export, is printed unchanged in every format.
 
 For every route, see the [API reference](https://docs.lumoauth.dev/api-reference).
 
@@ -863,7 +903,7 @@ Without `-o`, `lumo` prints a table in a terminal and JSON when the output goes 
 | Feature | Details |
 |---------|---------|
 | Automatic JSON | Output is JSON when it goes to a pipe or a file. Pass `-o json` to be explicit. |
-| Structured errors | In JSON mode, an error prints `{"error": true, "message", "hint", "status", "code", "details"}` on standard output. The `hint` gives the fix, such as the exact `lumo login --scope …` command. |
+| Structured errors | In JSON mode, an error prints `{"error": true, "message", "hint", "status", "code", "details"}` on standard output. The `hint` gives the fix, such as the exact `lumo login --scope …` command. In every mode the `Error:` line and the hint also go to standard error, so a script that captures standard output (`X=$(lumo … -o json)`) still shows why the command failed. |
 | Exit codes | `0` success · `1` error · `2` sign-in or permission · `3` not found · `4` invalid input · `5` rate limited |
 | Quiet mode | `-q` leaves out decorative output |
 | Raw API | `lumo api` reaches any endpoint that has no command |
@@ -936,14 +976,14 @@ LumoAuth checks scopes for each resource and refuses a call when a scope is miss
 | `mfa policy get` / `mfa policy set` | `admin:settings:read` / `admin:settings:write` |
 | `roles list/get` | `admin:roles:read` |
 | `roles create/update/delete` | `admin:roles:write` |
-| `groups list/get` | `admin:groups:read` |
-| `groups create/update/delete` | `admin:groups:write` |
+| `groups list/get`, `groups members list`, `groups roles get` | `admin:groups:read` |
+| `groups create/update/delete`, `groups members add/remove`, `groups roles set/add/remove` | `admin:groups:write`. A role that holds your organization's own permissions also needs `admin:roles:write` or `admin:permissions:write`. `roles add/remove` with a role slug also read the role (`admin:roles:read`) |
 | `apps list/get` | `admin:clients:read` |
 | `apps create/update/delete` | `admin:clients:write` |
 | `agents list/get` | `admin:agents:read` |
-| `agents create/update/delete` | `admin:agents:write` |
+| `agents create/update/delete/suspend/deactivate/enable` | `admin:agents:write` |
 | `webhooks list/get`, `webhooks deliveries list/get` | `admin:webhooks:read` |
-| `webhooks create/update/delete`, `webhooks deliveries replay` | `admin:webhooks:write` |
+| `webhooks create/update/delete/test`, `webhooks deliveries replay` | `admin:webhooks:write` |
 | `tunnel` | `admin:webhooks:write` |
 | `logs list/get/stats/export` | `admin:audit:read` |
 | `permissions list/get` | `admin:permissions:read` |
@@ -955,7 +995,9 @@ LumoAuth checks scopes for each resource and refuses a call when a scope is miss
 | `social create/delete` | `admin:social:write` |
 | `dev start/list/stop` | `admin:settings:read` (list), `admin:settings:write` (start/stop) |
 | `migrate auth0` | `admin:users:write` |
-| `mcp servers/discovery/test` | `admin:agents:read`, `admin:agents:write` (`test` gets a token) |
+| `mcp servers [list]/get`, `mcp discovery` | `admin:agents:read` |
+| `mcp servers create/delete` | `admin:agents:write` |
+| `mcp test` | `admin:agents:read`, `admin:agents:write` (`test` gets a token) |
 | `mcp check-tool` | None: it uses the MCP server's own client credentials (`mcp:authorize`) |
 | `doctor` | any scope that can read the organization (`admin`, `admin:settings:read`) |
 

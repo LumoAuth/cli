@@ -41,7 +41,7 @@ func init() {
 var loginCmd = &cobra.Command{
 	Use:   "login",
 	Short: "Sign in to LumoAuth via browser (OAuth 2.0 device flow)",
-	Long: `Authenticate this CLI against a LumoAuth tenant using the OAuth 2.0
+	Long: `Authenticate this CLI against a LumoAuth organization using the OAuth 2.0
 Device Authorization Grant (RFC 8628). No API key required — the CLI
 opens a browser to the verification URL, you confirm in the dashboard,
 and credentials are stored at ~/.lumoauth/credentials.yaml.

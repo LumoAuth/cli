@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/lumoauth/cli/internal/config"
@@ -109,7 +110,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 		}
 	}
 	if orgID == "" {
-		orgID = "your-tenant-slug"
+		orgID = "your-organization-slug"
 	}
 	clientID := initClientID
 	if clientID == "" {
@@ -214,10 +215,14 @@ func runInit(cmd *cobra.Command, args []string) error {
 	case "next":
 		fmt.Fprintln(os.Stderr, "  cd "+initDir+" && npm install && npm run dev")
 	case "express":
+		fmt.Fprintln(os.Stderr, "  Register http://localhost:3000/ as a post-logout redirect URI on the OAuth client, so that sign-out returns to the app (README.md).")
 		fmt.Fprintln(os.Stderr, "  cd "+initDir+" && npm install && npm start")
 	case "fastapi":
+		fmt.Fprintln(os.Stderr, "  Register http://localhost:3000/ as a post-logout redirect URI on the OAuth client, so that /signout returns to the app (README.md).")
 		fmt.Fprintln(os.Stderr, "  cd "+initDir+" && python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt && uvicorn main:app --reload --port 3000")
 	case "go":
+		fmt.Fprintln(os.Stderr, "  Set the OAuth client's access token format to Opaque tokens: the session cookie cannot hold a JWT access token (README.md).")
+		fmt.Fprintln(os.Stderr, "  Register http://localhost:3000/ as a post-logout redirect URI on the OAuth client, so that /signout returns to the app.")
 		fmt.Fprintln(os.Stderr, "  cd "+initDir+" && go mod tidy && go run .")
 	}
 	return nil
@@ -318,9 +323,11 @@ func prepareLocalSDK(framework, sdkPath, target string) (*localSDK, error) {
 func (s *localSDK) rewrite(rel, content string) (string, error) {
 	switch {
 	case rel == "package.json" && len(s.npmDeps) > 0:
-		// Replace the single registry dependency with the vendored chain.
-		registryDep := fmt.Sprintf("    %q: \"^1.0.0\"", s.npmDeps[0][0])
-		if !strings.Contains(content, registryDep) {
+		// Replace the single registry dependency (any caret version) with
+		// the vendored chain.
+		depLine := regexp.MustCompile(`    "` + regexp.QuoteMeta(s.npmDeps[0][0]) + `": "\^[0-9][^"]*"`)
+		registryDep := depLine.FindString(content)
+		if registryDep == "" {
 			return "", fmt.Errorf("package.json template has no %s dependency to rewrite", s.npmDeps[0][0])
 		}
 		lines := make([]string, 0, len(s.npmDeps))
@@ -329,9 +336,9 @@ func (s *localSDK) rewrite(rel, content string) (string, error) {
 		}
 		return strings.Replace(content, registryDep, strings.Join(lines, ",\n"), 1), nil
 	case rel == "requirements.txt" && s.framework == "fastapi":
-		const registryDep = "lumoauth[fastapi]>=1.0.0"
-		if !strings.Contains(content, registryDep) {
-			return "", fmt.Errorf("requirements.txt template has no %s line to rewrite", registryDep)
+		registryDep := regexp.MustCompile(`lumoauth\[fastapi\]>=[0-9][^\s]*`).FindString(content)
+		if registryDep == "" {
+			return "", fmt.Errorf("requirements.txt template has no lumoauth[fastapi]>= line to rewrite")
 		}
 		local := "lumoauth[fastapi] @ file://" + filepath.ToSlash(filepath.Join(s.root, "sdk-python"))
 		return strings.Replace(content, registryDep, local, 1), nil

@@ -3,6 +3,7 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -78,17 +79,24 @@ func Execute() {
 	if err == nil {
 		return
 	}
-	p := getPrinter()
+	reportError(getPrinter(), err, os.Stderr)
+	os.Exit(exitCode(err))
+}
+
+// reportError prints a failed command's error. The "Error:" line (and the
+// hint) always go to stderr, so that a script that captures stdout, as in
+// X=$(lumo … -o json), still shows why it failed. In JSON mode the
+// structured error object is also printed on stdout, where scripts and
+// agents that parse the output expect it (documented contract).
+func reportError(p *output.Printer, err error, stderr io.Writer) {
 	hint := errorHint(err)
 	if p.IsJSON() {
 		p.PrintFailure(failureFromError(err, hint))
-	} else {
-		fmt.Fprintf(os.Stderr, "Error: %s\n", err)
-		if hint != "" {
-			fmt.Fprintf(os.Stderr, "Hint:  %s\n", hint)
-		}
 	}
-	os.Exit(exitCode(err))
+	fmt.Fprintf(stderr, "Error: %s\n", err)
+	if hint != "" {
+		fmt.Fprintf(stderr, "Hint:  %s\n", hint)
+	}
 }
 
 // errorHint returns the actionable next step for an error, if any.

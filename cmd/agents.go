@@ -14,7 +14,11 @@ var agentsCmd = &cobra.Command{
 	Use:     "agents",
 	Aliases: []string{"agent"},
 	Short:   "Manage AI agents",
-	Long:    "List, create, update, delete AI agents and manage their credentials and capabilities.",
+	Long: `List, create, update, delete AI agents and manage their credentials and capabilities.
+
+Switch an agent off with 'suspend' (status suspended) or 'deactivate' (status
+inactive), and back on with 'enable'. 'disable' is deprecated: it deactivates,
+while the API's /disable route suspends.`,
 }
 
 var agentsListCmd = &cobra.Command{
@@ -200,9 +204,15 @@ var agentsDeleteCmd = &cobra.Command{
 }
 
 var agentsEnableCmd = &cobra.Command{
-	Use:   "enable <agent-id>",
-	Short: "Enable (activate) an agent",
-	Args:  cobra.ExactArgs(1),
+	Use:     "enable <agent-id>",
+	Aliases: []string{"activate", "reactivate"},
+	Short:   "Enable (activate) a suspended or inactive agent",
+	Long: `Move a suspended or inactive agent back to active (POST /agents/{id}/activate).
+
+Reactivation restores nothing that the suspension or deactivation revoked: the
+agent must obtain new tokens and grants. A revoked agent cannot be enabled.
+You must hold every capability of the agent that is a LumoAuth permission.`,
+	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient()
 		if err != nil {
@@ -222,27 +232,78 @@ var agentsEnableCmd = &cobra.Command{
 	},
 }
 
-var agentsDisableCmd = &cobra.Command{
-	Use:   "disable <agent-id>",
-	Short: "Disable (deactivate) an agent",
+// The Admin API has two ways to switch an agent off, with different results:
+// POST /agents/{id}/disable sets status `suspended`, POST /agents/{id}/deactivate
+// sets status `inactive`. Both revoke everything that the agent holds.
+const agentOffNote = `Both 'suspend' and 'deactivate' switch the agent off at once and revoke
+every live credential, token, grant and pending approval of it. They differ
+in the status that they record:
+  suspend      status suspended  (POST /agents/{id}/disable): stop an agent
+               now, for example during an incident
+  deactivate   status inactive   (POST /agents/{id}/deactivate): take an agent
+               out of use, as the dormancy rule does
+'lumo agents enable' brings either back.`
+
+var agentsSuspendCmd = &cobra.Command{
+	Use:   "suspend <agent-id>",
+	Short: "Suspend an agent now (status suspended; the API's disable)",
+	Long:  "Suspend an agent (POST /agents/{id}/disable, status suspended).\n\n" + agentOffNote,
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient()
 		if err != nil {
 			return err
 		}
-		p := getPrinter()
-		resp, err := c.Post(fmt.Sprintf("/agents/%s/deactivate", args[0]), nil)
+		resp, err := c.Post(fmt.Sprintf("/agents/%s/disable", args[0]), nil)
+		return printAgentSwitchedOff(resp, err, "Agent suspended (status suspended)")
+	},
+}
+
+var agentsDeactivateCmd = &cobra.Command{
+	Use:   "deactivate <agent-id>",
+	Short: "Deactivate an agent (status inactive)",
+	Long:  "Deactivate an agent (POST /agents/{id}/deactivate, status inactive).\n\n" + agentOffNote,
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		c, err := getClient()
 		if err != nil {
 			return err
 		}
-		if !p.IsTable() {
-			p.PrintResult(json.RawMessage(resp))
-			return nil
-		}
-		p.PrintSuccess("Agent disabled")
-		return nil
+		resp, err := c.Post(fmt.Sprintf("/agents/%s/deactivate", args[0]), nil)
+		return printAgentSwitchedOff(resp, err, "Agent deactivated (status inactive)")
 	},
+}
+
+// agentsDisableCmd keeps its old meaning so that scripts do not change
+// behaviour: it deactivates (status inactive), although the API's own
+// /disable route suspends.
+var agentsDisableCmd = &cobra.Command{
+	Use:        "disable <agent-id>",
+	Short:      "Deprecated: same as 'deactivate' (status inactive)",
+	Long:       "Deprecated: same as 'lumo agents deactivate' (POST /agents/{id}/deactivate, status inactive).\nThe API's POST /agents/{id}/disable suspends instead: use 'lumo agents suspend' for that.\n\n" + agentOffNote,
+	Deprecated: "it deactivates the agent (status inactive), while the API's /disable route suspends it. Use 'lumo agents deactivate' for the same result or 'lumo agents suspend' for status suspended",
+	Args:       cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		c, err := getClient()
+		if err != nil {
+			return err
+		}
+		resp, err := c.Post(fmt.Sprintf("/agents/%s/deactivate", args[0]), nil)
+		return printAgentSwitchedOff(resp, err, "Agent deactivated (status inactive)")
+	},
+}
+
+func printAgentSwitchedOff(resp json.RawMessage, err error, done string) error {
+	if err != nil {
+		return err
+	}
+	p := getPrinter()
+	if !p.IsTable() {
+		p.PrintResult(resp)
+		return nil
+	}
+	p.PrintSuccess(done)
+	return nil
 }
 
 var agentsRotateCredsCmd = &cobra.Command{
@@ -394,7 +455,7 @@ func init() {
 
 	agentsCmd.AddCommand(
 		agentsListCmd, agentsGetCmd, agentsCreateCmd, agentsUpdateCmd,
-		agentsDeleteCmd, agentsEnableCmd, agentsDisableCmd,
+		agentsDeleteCmd, agentsEnableCmd, agentsSuspendCmd, agentsDeactivateCmd, agentsDisableCmd,
 		agentsRotateCredsCmd, agentsTokenCmd,
 	)
 	rootCmd.AddCommand(agentsCmd)

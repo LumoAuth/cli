@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"reflect"
 	"strings"
 	"testing"
@@ -180,5 +181,57 @@ func TestIdentitiesLegacySamlRelink(t *testing.T) {
 	}
 	if len(rows) != 1 || rows[0][3] != "would relink" || !strings.Contains(notes[0], "Dry run") {
 		t.Fatalf("rows=%v notes=%v", rows, notes)
+	}
+}
+
+// OpenID Connect links (CLI-4): the list shows the connection, link sends
+// type oidc with idp_id + subject, unlink accepts --type oidc.
+func TestUsersIdentitiesOidc(t *testing.T) {
+	name, id, sub := "Okta OIDC", 33, "00u1abcd"
+	if got := (identityBinding{Type: "oidc", IdpID: &id, IdpName: &name, Subject: &sub}).row(); !reflect.DeepEqual(got, []string{"oidc", "Okta OIDC (#33)", "00u1abcd", ""}) {
+		t.Fatalf("oidc row = %v", got)
+	}
+	if got := (identityBinding{Type: "oidc", IdpID: &id, Hashed: true}).row(); got[1] != "OIDC connection #33" || got[2] != "(hashed long subject)" {
+		t.Fatalf("hashed oidc row = %v", got)
+	}
+	// The list answer as the server sends it.
+	var parsed struct {
+		Data struct {
+			Bindings []identityBinding `json:"bindings"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(`{"data":{"bindings":[{"type":"oidc","idp_id":33,"idp_name":"Okta OIDC","subject":"00u1abcd","binding_key":"oidc:33:00u1abcd","hashed":false,"orphaned":false}]}}`), &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if got := parsed.Data.Bindings[0].row(); got[1] != "Okta OIDC (#33)" {
+		t.Fatalf("SOURCE of an OIDC link = %q, want the connection name", got[1])
+	}
+
+	_, reqs, err := runAgainstFakeServer(t, 201, `{"data":{"type":"oidc","idp_id":33,"subject":"00u1abcd"}}`,
+		"users", "identities", "link", "u-1", "--oidc-idp", "33", "--subject", "00u1abcd", "-o", "json")
+	if err != nil {
+		t.Fatalf("link: %v", err)
+	}
+	r := expectOneRequest(t, reqs, "POST", adminBase+"/users/u-1/identities")
+	if want := map[string]interface{}{"type": "oidc", "idp_id": float64(33), "subject": "00u1abcd"}; !reflect.DeepEqual(r.Body, want) {
+		t.Fatalf("body = %v, want %v", r.Body, want)
+	}
+
+	_, reqs, err = runAgainstFakeServer(t, 200, `{"data":{"type":"oidc"}}`, "users", "identities", "unlink", "u-1", "--type", "oidc", "--yes", "-o", "json")
+	if err != nil {
+		t.Fatalf("unlink: %v", err)
+	}
+	expectOneRequest(t, reqs, "DELETE", adminBase+"/users/u-1/identities/oidc")
+
+	for _, args := range [][]string{
+		{"users", "identities", "link", "u-1", "--oidc-idp", "33"},
+		{"users", "identities", "link", "u-1", "--subject", "x"},
+		{"users", "identities", "link", "u-1", "--oidc-idp", "33", "--subject", "x", "--saml-idp", "3", "--name-id", "x"},
+		{"users", "identities", "link", "u-1", "--oidc-idp", "33", "--subject", "x", "--ldap-config", "1"},
+	} {
+		_, reqs, err = runAgainstFakeServer(t, 201, `{}`, args...)
+		if err == nil || len(reqs) != 0 {
+			t.Fatalf("%v: expected a local error and no request, got err=%v reqs=%d", args, err, len(reqs))
+		}
 	}
 }

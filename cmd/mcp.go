@@ -28,49 +28,186 @@ var mcpCmd = &cobra.Command{
 and verify your MCP server's verification flow without leaving the terminal.`,
 }
 
-var mcpServersListCmd = &cobra.Command{
+var mcpServersCmd = &cobra.Command{
 	Use:   "servers",
+	Short: "List, register and delete MCP servers",
+	Long: `Without a subcommand, list the registered MCP servers (same as
+'lumo mcp servers list').`,
+	Args: cobra.NoArgs,
+	RunE: runMcpServersList,
+}
+
+var mcpServersListCmd = &cobra.Command{
+	Use:   "list",
 	Short: "List registered MCP servers",
+	Args:  cobra.NoArgs,
+	RunE:  runMcpServersList,
+}
+
+func runMcpServersList(cmd *cobra.Command, args []string) error {
+	c, err := getClient()
+	if err != nil {
+		return err
+	}
+	p := getPrinter()
+
+	resp, err := c.Get("/mcp/servers", nil)
+	if err != nil {
+		return err
+	}
+
+	if !p.IsTable() {
+		p.PrintResult(json.RawMessage(resp))
+		return nil
+	}
+
+	var result struct {
+		Data []struct {
+			ServerID            string   `json:"server_id"`
+			Name                string   `json:"name"`
+			ResourceURI         string   `json:"resource_uri"`
+			Transport           string   `json:"transport"`
+			TransportDeprecated bool     `json:"transport_deprecated"`
+			Scopes              []string `json:"scopes_supported"`
+			BasicScopes         []string `json:"basic_scopes"`
+		} `json:"data"`
+	}
+	json.Unmarshal(resp, &result)
+
+	rows := make([][]string, len(result.Data))
+	for i, s := range result.Data {
+		transport := s.Transport
+		if s.TransportDeprecated {
+			// HTTP+SSE is deprecated in MCP 2026-07-28.
+			transport += " (deprecated)"
+		}
+		rows[i] = []string{s.ServerID, s.Name, truncate(s.ResourceURI, 40), transport, truncate(strings.Join(s.Scopes, ","), 30), truncate(strings.Join(s.BasicScopes, ","), 20)}
+	}
+	p.PrintTable([]string{"Server ID", "Name", "Resource URI", "Transport", "Scopes", "Basic scopes"}, rows)
+	return nil
+}
+
+var mcpServersGetCmd = &cobra.Command{
+	Use:   "get <server-id>",
+	Short: "Show one registered MCP server",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		c, err := getClient()
+		if err != nil {
+			return err
+		}
+		resp, err := c.Get(fmt.Sprintf("/mcp/servers/%s", url.PathEscape(args[0])), nil)
+		if err != nil {
+			return err
+		}
+		getPrinter().PrintResult(json.RawMessage(resp))
+		return nil
+	},
+}
+
+var mcpServersCreateCmd = &cobra.Command{
+	Use:   "create",
+	Short: "Register an MCP server",
+	Long: `Register an MCP server (POST /mcp/servers), so that LumoAuth issues tokens
+for it and serves its protected resource metadata.
+
+--resource-uri is the server's canonical address, the audience of its
+tokens (stored in canonical form: lower-case scheme and host, no default
+port, no trailing slash). --scopes is its scope vocabulary; --basic-scopes,
+a subset of it, is what the 401 challenge and the metadata advertise.
+Switches that you do not pass keep the server's defaults (PKCE and the
+resource parameter required, DPoP not required).`,
+	Example: `  lumo mcp servers create --name "Invoices" \
+    --resource-uri https://invoices.example.com/mcp \
+    --scopes invoices:read,invoices:refund --basic-scopes invoices:read
+  lumo mcp servers create --name "Invoices" --resource-uri https://invoices.example.com/mcp \
+    --require-dpop --tool-authorizer-client <client-id>`,
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		body, err := mcpServerCreateBody(cmd)
+		if err != nil {
+			return err
+		}
+		c, err := getClient()
+		if err != nil {
+			return err
+		}
+		p := getPrinter()
+		resp, err := c.Post("/mcp/servers", body)
+		if err != nil {
+			return err
+		}
+		if !p.IsTable() {
+			p.PrintResult(json.RawMessage(resp))
+			return nil
+		}
+		var created struct {
+			Data struct {
+				ServerID    string `json:"server_id"`
+				ResourceURI string `json:"resource_uri"`
+			} `json:"data"`
+		}
+		_ = json.Unmarshal(resp, &created)
+		p.PrintSuccess(fmt.Sprintf("MCP server %s registered for %s", created.Data.ServerID, created.Data.ResourceURI))
+		return nil
+	},
+}
+
+// mcpServerCreateBody builds the POST /mcp/servers body from the flags. A
+// switch is sent only when it was given, as a JSON boolean.
+func mcpServerCreateBody(cmd *cobra.Command) (map[string]interface{}, error) {
+	f := cmd.Flags()
+	name, _ := f.GetString("name")
+	resource, _ := f.GetString("resource-uri")
+	if strings.TrimSpace(name) == "" || strings.TrimSpace(resource) == "" {
+		return nil, fmt.Errorf("--name and --resource-uri are required")
+	}
+	body := map[string]interface{}{"name": name, "resource_uri": resource}
+	strFields := map[string]string{"endpoint-url": "endpoint_url", "transport": "transport", "auth-mode": "auth_mode"}
+	for flag, field := range strFields {
+		if v, _ := f.GetString(flag); v != "" {
+			body[field] = v
+		}
+	}
+	listFields := map[string]string{"scopes": "scopes_supported", "basic-scopes": "basic_scopes", "tool-authorizer-client": "tool_authorizer_client_ids", "allowed-client": "allowed_client_ids"}
+	for flag, field := range listFields {
+		if v, _ := f.GetStringSlice(flag); len(v) > 0 {
+			body[field] = v
+		}
+	}
+	if f.Changed("token-lifetime") {
+		v, _ := f.GetInt("token-lifetime")
+		body["token_lifetime"] = v
+	}
+	for flag, field := range map[string]string{"require-dpop": "require_dpop", "require-pkce": "require_pkce", "require-resource-param": "require_resource_param"} {
+		if f.Changed(flag) {
+			v, _ := f.GetBool(flag)
+			body[field] = v
+		}
+	}
+	return body, nil
+}
+
+var mcpServersDeleteCmd = &cobra.Command{
+	Use:   "delete <server-id>",
+	Short: "Delete a registered MCP server",
+	Long:  "Delete a registered MCP server. Its per-tool grants are removed with it.",
+	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient()
 		if err != nil {
 			return err
 		}
 		p := getPrinter()
-
-		resp, err := c.Get("/mcp/servers", nil)
+		resp, err := c.Delete(fmt.Sprintf("/mcp/servers/%s", url.PathEscape(args[0])))
 		if err != nil {
 			return err
 		}
-
 		if !p.IsTable() {
 			p.PrintResult(json.RawMessage(resp))
 			return nil
 		}
-
-		var result struct {
-			Data []struct {
-				ServerID            string   `json:"server_id"`
-				Name                string   `json:"name"`
-				ResourceURI         string   `json:"resource_uri"`
-				Transport           string   `json:"transport"`
-				TransportDeprecated bool     `json:"transport_deprecated"`
-				Scopes              []string `json:"scopes_supported"`
-				BasicScopes         []string `json:"basic_scopes"`
-			} `json:"data"`
-		}
-		json.Unmarshal(resp, &result)
-
-		rows := make([][]string, len(result.Data))
-		for i, s := range result.Data {
-			transport := s.Transport
-			if s.TransportDeprecated {
-				// HTTP+SSE is deprecated in MCP 2026-07-28.
-				transport += " (deprecated)"
-			}
-			rows[i] = []string{s.ServerID, s.Name, truncate(s.ResourceURI, 40), transport, truncate(strings.Join(s.Scopes, ","), 30), truncate(strings.Join(s.BasicScopes, ","), 20)}
-		}
-		p.PrintTable([]string{"Server ID", "Name", "Resource URI", "Transport", "Scopes", "Basic scopes"}, rows)
+		p.PrintSuccess("MCP server deleted")
 		return nil
 	},
 }
@@ -90,8 +227,10 @@ var mcpDiscoveryCmd = &cobra.Command{
 			cfg.OrgID,
 			url.PathEscape(args[0]),
 		)
-		// Discovery is public; no auth header.
-		resp, err := http.Get(discoveryURL)
+		// Discovery is public; no auth header. The CLI's own HTTP client, so
+		// that --insecure and the transport settings apply here too.
+		hc := client.NewHTTPClient(cfg.Insecure, 30*time.Second)
+		resp, err := hc.Get(discoveryURL)
 		if err != nil {
 			return err
 		}
@@ -117,6 +256,13 @@ var mcpTestCmd = &cobra.Command{
      2026-07-28 shape (MCP-Protocol-Version and Mcp-Method headers,
      protocol version and client capabilities in _meta; no handshake).
   3. Print the status code, response body, and a verification hint.
+
+Protocol version: when the server refuses 2026-07-28 (for example a server
+on @modelcontextprotocol/sdk 1.x answers "Unsupported protocol version"),
+the CLI takes the newest version that the server lists and that the CLI
+speaks (2025-11-25, 2025-06-18 or 2025-03-26), runs the initialize
+handshake, uses the version that the server answers, and sends the request
+in that session. Pass --protocol-version to use one version only.
 
 Use --method to override the JSON-RPC method (default: tools/list).
 Use --scope to narrow the minted token; defaults to the first scope
@@ -191,7 +337,7 @@ the MCP server advertises.`,
 			return fmt.Errorf("token mint succeeded but access_token missing in response")
 		}
 
-		// 3. POST to the MCP server with the bearer.
+		// 3. Call the MCP server with the bearer.
 		method, _ := cmd.Flags().GetString("method")
 		if method == "" {
 			method = "tools/list"
@@ -202,50 +348,21 @@ the MCP server advertises.`,
 				return fmt.Errorf("--params must be a valid JSON object: %s", v)
 			}
 		}
-		// MCP 2026-07-28 is stateless: every request carries its protocol
-		// version and client capabilities in _meta (no initialize handshake).
-		meta, _ := params["_meta"].(map[string]interface{})
-		if meta == nil {
-			meta = map[string]interface{}{}
-		}
-		meta["io.modelcontextprotocol/protocolVersion"] = mcpProtocolVersion
-		meta["io.modelcontextprotocol/clientCapabilities"] = map[string]interface{}{}
-		meta["io.modelcontextprotocol/clientInfo"] = map[string]interface{}{"name": "lumo-cli", "version": Version}
-		params["_meta"] = meta
-		rpc := map[string]interface{}{
-			"jsonrpc": "2.0",
-			"id":      1,
-			"method":  method,
-			"params":  params,
-		}
-		rpcBytes, _ := json.Marshal(rpc)
+		version, _ := cmd.Flags().GetString("protocol-version")
 
-		req, err := http.NewRequest("POST", server.Data.EndpointURL, bytes.NewReader(rpcBytes))
+		call := &mcpCall{
+			hc:       client.NewHTTPClient(cfg.Insecure, 30*time.Second),
+			endpoint: server.Data.EndpointURL,
+			token:    token.Data.AccessToken,
+			log:      os.Stderr,
+		}
+		fmt.Fprintf(os.Stderr, "→ POST %s (scope=%s, ttl=%ds)\n", server.Data.EndpointURL, scope, ttl)
+		reply, err := call.run(version, method, params)
 		if err != nil {
 			return err
 		}
-		req.Header.Set("Authorization", "Bearer "+token.Data.AccessToken)
-		req.Header.Set("Content-Type", "application/json")
-		// Streamable HTTP (MCP 2026-07-28): both media types, plus the
-		// request metadata headers mirrored from the body.
-		req.Header.Set("Accept", "application/json, text/event-stream")
-		req.Header.Set("MCP-Protocol-Version", mcpProtocolVersion)
-		req.Header.Set("Mcp-Method", method)
-		if name := mcpNameHeader(method, params); name != "" {
-			req.Header.Set("Mcp-Name", name)
-		}
 
-		hc := client.NewHTTPClient(cfg.Insecure, 30*time.Second)
-		fmt.Fprintf(os.Stderr, "→ POST %s (scope=%s, ttl=%ds)\n", server.Data.EndpointURL, scope, ttl)
-		resp2, err := hc.Do(req)
-		if err != nil {
-			return fmt.Errorf("MCP request failed: %w", err)
-		}
-		defer resp2.Body.Close()
-		body, _ := io.ReadAll(resp2.Body)
-
-		fmt.Fprintf(os.Stderr, "← HTTP %d\n", resp2.StatusCode)
-		if resp2.StatusCode == http.StatusUnauthorized {
+		if reply.status == http.StatusUnauthorized {
 			fmt.Fprintln(os.Stderr,
 				"  The MCP server rejected the token. Verify it's pointing at the right discovery URL:")
 			fmt.Fprintf(os.Stderr,
@@ -254,17 +371,17 @@ the MCP server advertises.`,
 		}
 
 		// Always emit the JSON response so users can pipe to jq.
-		if json.Valid(body) {
+		if json.Valid(reply.body) {
 			var pretty bytes.Buffer
-			if err := json.Indent(&pretty, body, "", "  "); err == nil {
+			if err := json.Indent(&pretty, reply.body, "", "  "); err == nil {
 				fmt.Println(pretty.String())
-				if p.IsTable() && resp2.StatusCode >= 200 && resp2.StatusCode < 300 {
-					p.PrintSuccess(fmt.Sprintf("MCP server accepted the token (agent=%s, scope=%s)", agentID, scope))
+				if p.IsTable() && reply.status >= 200 && reply.status < 300 {
+					p.PrintSuccess(fmt.Sprintf("MCP server accepted the token (agent=%s, scope=%s, protocol %s)", agentID, scope, reply.version))
 				}
 				return nil
 			}
 		}
-		fmt.Println(string(body))
+		fmt.Println(string(reply.body))
 		return nil
 	},
 }
@@ -274,13 +391,40 @@ func init() {
 	mcpTestCmd.Flags().Int("ttl", 300, "Token TTL in seconds")
 	mcpTestCmd.Flags().String("method", "tools/list", "JSON-RPC method to call")
 	mcpTestCmd.Flags().String("params", "", "JSON-RPC params as a JSON object (default: {})")
+	mcpTestCmd.Flags().String("protocol-version", "auto", "MCP protocol version: auto (try "+mcpProtocolVersion+", then fall back), or one of "+strings.Join(mcpSupportedVersions(), ", "))
 
-	mcpCmd.AddCommand(mcpServersListCmd, mcpDiscoveryCmd, mcpTestCmd, mcpCheckToolCmd)
+	mcpServersCreateCmd.Flags().String("name", "", "Display name (required)")
+	mcpServersCreateCmd.Flags().String("resource-uri", "", "Canonical address of the server, the audience of its tokens (required)")
+	mcpServersCreateCmd.Flags().String("endpoint-url", "", "Address that clients call, when it differs from --resource-uri ('lumo mcp test' calls it)")
+	mcpServersCreateCmd.Flags().StringSlice("scopes", nil, "Scope vocabulary of the server (comma-separated)")
+	mcpServersCreateCmd.Flags().StringSlice("basic-scopes", nil, "Scopes that the 401 challenge and the metadata advertise; a subset of --scopes")
+	mcpServersCreateCmd.Flags().String("transport", "", "http_streamable (default), http_sse (deprecated) or stdio")
+	mcpServersCreateCmd.Flags().String("auth-mode", "", "oauth (default) or none")
+	mcpServersCreateCmd.Flags().Int("token-lifetime", 3600, "Lifetime of the server's access tokens in seconds, 60-86400")
+	mcpServersCreateCmd.Flags().Bool("require-dpop", false, "Accept only DPoP-bound (sender-constrained) tokens")
+	mcpServersCreateCmd.Flags().Bool("require-pkce", true, "Require PKCE in the authorization code flow (pass --require-pkce=false to switch off)")
+	mcpServersCreateCmd.Flags().Bool("require-resource-param", true, "Require the resource parameter in token requests (pass --require-resource-param=false to switch off)")
+	mcpServersCreateCmd.Flags().StringSlice("tool-authorizer-client", nil, "OAuth client id of the server itself that may call the per-tool authorization endpoint (repeatable)")
+	mcpServersCreateCmd.Flags().StringSlice("allowed-client", nil, "Only these OAuth client ids of this organization may get tokens for the server (repeatable)")
+
+	mcpServersCmd.AddCommand(mcpServersListCmd, mcpServersGetCmd, mcpServersCreateCmd, mcpServersDeleteCmd)
+	mcpCmd.AddCommand(mcpServersCmd, mcpDiscoveryCmd, mcpTestCmd, mcpCheckToolCmd)
 	rootCmd.AddCommand(mcpCmd)
 }
 
-// mcpProtocolVersion is the MCP revision `lumo mcp test` speaks.
+// mcpProtocolVersion is the newest MCP revision `lumo mcp test` speaks: the
+// stateless 2026-07-28 shape (no initialize handshake; protocol version and
+// client capabilities in every request's _meta).
 const mcpProtocolVersion = "2026-07-28"
+
+// mcpHandshakeVersions are the older revisions `lumo mcp test` speaks, newest
+// first. They begin with an initialize handshake that negotiates the version
+// (and may open a session), over Streamable HTTP.
+var mcpHandshakeVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26"}
+
+func mcpSupportedVersions() []string {
+	return append([]string{mcpProtocolVersion}, mcpHandshakeVersions...)
+}
 
 // mcpNameHeader returns the Mcp-Name header for methods that require it
 // (tools/call, prompts/get: params.name; resources/read: params.uri), using

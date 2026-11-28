@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -12,7 +14,7 @@ var webhooksCmd = &cobra.Command{
 	Use:     "webhooks",
 	Aliases: []string{"webhook", "wh"},
 	Short:   "Manage webhooks",
-	Long:    "List, create, update, delete webhooks for event notifications.",
+	Long:    "List, create, update, delete and test webhooks for event notifications.",
 }
 
 var webhooksListCmd = &cobra.Command{
@@ -205,6 +207,65 @@ var webhooksDeleteCmd = &cobra.Command{
 	},
 }
 
+var webhooksTestCmd = &cobra.Command{
+	Use:   "test <webhook-id>",
+	Short: "Send a test event to a webhook now",
+	Long: `Send one webhook.test event to the webhook's URL now. It has the same body
+envelope, headers and signature as any other event and is recorded in the
+delivery history ('lumo webhooks deliveries list'). A failed test is not
+retried.
+
+Exit code: 0 when the receiver answered 2xx, 1 when it answered anything
+else or could not be reached.`,
+	Example: `  lumo webhooks test 42`,
+	Args:    cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		c, err := getClient()
+		if err != nil {
+			return err
+		}
+		p := getPrinter()
+		resp, err := c.Post(fmt.Sprintf("/webhooks/%s/test", url.PathEscape(args[0])), nil)
+		if err != nil {
+			// No answer from the receiver at all is a 502 with the delivery id.
+			return err
+		}
+		ok, line := webhookTestOutcome(args[0], resp)
+		if !p.IsTable() {
+			p.PrintResult(json.RawMessage(resp))
+		} else if ok {
+			p.PrintSuccess(line)
+		} else {
+			fmt.Fprintln(os.Stderr, "✗ "+line)
+		}
+		if !ok {
+			os.Exit(ExitGeneral)
+		}
+		return nil
+	},
+}
+
+// webhookTestOutcome reads the answer of POST /webhooks/{id}/test: a
+// receiver answer outside 2xx is HTTP 200 with success: false.
+func webhookTestOutcome(webhookID string, resp []byte) (bool, string) {
+	var r struct {
+		Success    bool   `json:"success"`
+		StatusCode *int   `json:"statusCode"`
+		DeliveryID string `json:"deliveryId"`
+	}
+	if err := json.Unmarshal(resp, &r); err != nil {
+		return false, "unexpected answer: " + strings.TrimSpace(string(resp))
+	}
+	status := "no answer"
+	if r.StatusCode != nil {
+		status = fmt.Sprintf("HTTP %d", *r.StatusCode)
+	}
+	if r.Success {
+		return true, fmt.Sprintf("Test event delivered: the receiver answered %s (delivery %s)", status, r.DeliveryID)
+	}
+	return false, fmt.Sprintf("Test event not accepted: the receiver answered %s. Details: lumo webhooks deliveries get %s %s", status, webhookID, r.DeliveryID)
+}
+
 func init() {
 	webhooksListCmd.Flags().Int("page", 1, "Page number")
 
@@ -221,6 +282,6 @@ func init() {
 	webhooksUpdateCmd.Flags().String("description", "", "Webhook description")
 	_ = webhooksUpdateCmd.Flags().MarkDeprecated("description", "the API does not store a webhook description; the flag is ignored")
 
-	webhooksCmd.AddCommand(webhooksListCmd, webhooksGetCmd, webhooksCreateCmd, webhooksUpdateCmd, webhooksDeleteCmd)
+	webhooksCmd.AddCommand(webhooksListCmd, webhooksGetCmd, webhooksCreateCmd, webhooksUpdateCmd, webhooksDeleteCmd, webhooksTestCmd)
 	rootCmd.AddCommand(webhooksCmd)
 }

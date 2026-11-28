@@ -94,15 +94,23 @@ var sessionsRevokeAllCmd = &cobra.Command{
 }
 
 // Tokens
+// GET /admin/tokens reads only the stored (opaque) access tokens
+// (ListTokensHandler → OAuthAccessToken rows).
+const tokensOpaqueOnlyNote = `Only opaque access tokens are listed: the access tokens that LumoAuth stores.
+JWT access tokens and refresh tokens never appear, also while they are
+valid. An application whose access token format is JWT shows no tokens here.`
+
 var tokensCmd = &cobra.Command{
 	Use:     "tokens",
 	Aliases: []string{"token"},
-	Short:   "Manage OAuth tokens",
+	Short:   "List and revoke opaque OAuth access tokens",
+	Long:    "List and revoke OAuth access tokens.\n\n" + tokensOpaqueOnlyNote,
 }
 
 var tokensListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List tokens",
+	Short: "List opaque access tokens (JWT access tokens and refresh tokens are not listed)",
+	Long:  "List the organization's opaque access tokens, newest first.\n\n" + tokensOpaqueOnlyNote,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient()
 		if err != nil {
@@ -127,7 +135,7 @@ var tokensListCmd = &cobra.Command{
 
 var tokensRevokeCmd = &cobra.Command{
 	Use:   "revoke <token-id>",
-	Short: "Revoke a token",
+	Short: "Revoke an opaque access token by the id that 'tokens list' shows",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient()

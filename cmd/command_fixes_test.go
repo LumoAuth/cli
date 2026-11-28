@@ -205,3 +205,29 @@ func TestWebhooksUpdateWithANewURLAsksForANewSecretAndShowsIt(t *testing.T) {
 		t.Fatalf("rotateSecret sent without --rotate-secret")
 	}
 }
+
+// `lumo api` prints a body that is not JSON, such as the CSV audit export,
+// instead of printing nothing (CLI-3).
+func TestAPIPrintsANonJSONBody(t *testing.T) {
+	csv := "id,eventType,status\n4244,user.login,success\n"
+	for _, format := range []string{"json", "table"} {
+		out, reqs, err := runAgainstFakeServer(t, 200, csv, "api", "GET", "/audit-logs/export", "-Q", "format=csv", "-o", format)
+		if err != nil {
+			t.Fatalf("-o %s: %v", format, err)
+		}
+		expectOneRequest(t, reqs, "GET", adminBase+"/audit-logs/export")
+		if out != csv {
+			t.Fatalf("-o %s: printed %q, want the CSV unchanged", format, out)
+		}
+	}
+}
+
+// `lumo tokens list` says that it lists only opaque access tokens (CLI-9):
+// GET /admin/tokens never returns JWT access tokens or refresh tokens.
+func TestTokensHelpSaysOnlyOpaqueTokensAreListed(t *testing.T) {
+	for _, help := range []string{tokensListCmd.Short, tokensListCmd.Long, tokensCmd.Long} {
+		if !strings.Contains(help, "JWT access tokens and refresh tokens") {
+			t.Fatalf("help must say that JWT access tokens and refresh tokens are not listed:\n%s", help)
+		}
+	}
+}

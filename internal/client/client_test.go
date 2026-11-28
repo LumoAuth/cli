@@ -158,11 +158,20 @@ func TestErrorHintsAndRefreshRetry(t *testing.T) {
 		t.Fatalf("expected rejected_keys hint, got %v", err)
 	}
 
-	// 404 mentions the org and path resolution.
+	// 404 names the org. Only a typed path ('lumo api') gets the hint about
+	// how paths are resolved; a named command builds its own path.
 	_, err = c.Get("/nope", nil)
 	apiErr, _ = err.(*APIError)
 	if apiErr == nil || apiErr.StatusCode != 404 || !strings.Contains(apiErr.Hint(), "acme") {
 		t.Fatalf("expected 404 hint naming the org, got %v", err)
+	}
+	if strings.Contains(apiErr.Hint(), "lumo api") {
+		t.Fatalf("a named command's 404 must not talk about 'lumo api' paths: %q", apiErr.Hint())
+	}
+	_, err = c.WithTypedPaths().Request("GET", "/nope", nil, nil)
+	apiErr, _ = err.(*APIError)
+	if apiErr == nil || !apiErr.TypedPath || !strings.Contains(apiErr.Hint(), "'lumo api' paths are relative to") {
+		t.Fatalf("a typed path's 404 should explain path resolution, got %v", err)
 	}
 }
 

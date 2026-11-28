@@ -13,8 +13,8 @@ import (
 
 // Federated identity links (server: FederatedIdentityLinkService, admin API
 // /users/{userId}/identities and /identities/legacy-saml). A link decides which
-// external identity (SAML IdP + NameID, LDAP directory + DN, social provider)
-// signs in as a user, so changing one revokes the user's sessions, notifies
+// external identity (SAML IdP + NameID, OpenID Connect connection + subject,
+// LDAP directory + DN, social provider) signs in as a user, so changing one revokes the user's sessions, notifies
 // them, and — for 'lumo login' tokens — needs a fresh MFA check of your own.
 
 const identityStepUpNote = `When you are signed in with 'lumo login', the server requires a fresh MFA
@@ -24,9 +24,10 @@ check of your own: pass the id of an approved step_up challenge with
 var usersIdentitiesCmd = &cobra.Command{
 	Use:     "identities",
 	Aliases: []string{"identity", "idents"},
-	Short:   "View, link and unlink a user's SAML / LDAP / social identities",
+	Short:   "View, link and unlink a user's SAML / OpenID Connect / LDAP / social identities",
 	Long: `View, link and unlink the federated identities that sign in as a user:
-a SAML identity provider + NameID, an LDAP directory + DN, or a social provider.
+a SAML identity provider + NameID, an enterprise OpenID Connect connection +
+subject, an LDAP directory + DN, or a social provider.
 
 Linking or unlinking changes who can sign in as the account: the user is signed
 out everywhere, notified by email, and the change is audited
@@ -120,6 +121,19 @@ func (b identityBinding) row() []string {
 		if b.Legacy {
 			notes = append(notes, "legacy: relink with 'lumo identities legacy-saml'")
 		}
+	case "oidc":
+		switch {
+		case b.IdpName != nil:
+			source = fmt.Sprintf("%s (#%d)", *b.IdpName, derefInt(b.IdpID))
+		case b.IdpID != nil:
+			source = fmt.Sprintf("OIDC connection #%d", *b.IdpID)
+		default:
+			source = "—"
+		}
+		identity = str(b.Subject)
+		if b.Hashed {
+			identity = "(hashed long subject)"
+		}
 	case "ldap":
 		if b.LdapConfigName != nil {
 			source = fmt.Sprintf("%s (#%d)", *b.LdapConfigName, derefInt(b.LdapConfigID))
@@ -149,10 +163,15 @@ func derefInt(p *int) int {
 
 var usersIdentitiesLinkCmd = &cobra.Command{
 	Use:   "link <user-id-or-email>",
-	Short: "Link a SAML (IdP + NameID) or LDAP (directory + DN) identity",
-	Long: `Link a SAML or LDAP identity to a user, replacing any existing link of that type.
+	Short: "Link a SAML, OpenID Connect or LDAP identity",
+	Long: `Link a SAML, OpenID Connect or LDAP identity to a user, replacing any
+existing link of that type.
 
 SAML:  --saml-idp <idp-config-id> --name-id <NameID the IdP asserts for the user>
+OIDC:  --oidc-idp <connection-id> --subject <subject>
+       The subject is the value of the connection's user identifier claim for
+       this person. A person signs in through an enterprise OpenID Connect
+       connection only after this link exists.
 LDAP:  --ldap-config <directory-id> [--dn <distinguished name>] [--ldap-only]
        Without --dn the server looks the entry up in the directory by the
        user's email, then username. The local password keeps working unless
@@ -166,6 +185,7 @@ The user is signed out everywhere and notified.
 
 Examples:
   lumo users identities link jane@acme.com --saml-idp 3 --name-id jane@acme.com
+  lumo users identities link jane@acme.com --oidc-idp 33 --subject 00u1abcd2EFGH3ijk4x5
   lumo users identities link jane@acme.com --ldap-config 1 --dn "uid=jane,ou=people,dc=acme,dc=com"`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -174,13 +194,27 @@ Examples:
 		ldapConfig, _ := cmd.Flags().GetInt("ldap-config")
 		dn, _ := cmd.Flags().GetString("dn")
 		ldapOnly, _ := cmd.Flags().GetBool("ldap-only")
+		oidcIdp, _ := cmd.Flags().GetInt("oidc-idp")
+		subject, _ := cmd.Flags().GetString("subject")
 
 		isSaml := cmd.Flags().Changed("saml-idp") || cmd.Flags().Changed("name-id")
+		isOidc := cmd.Flags().Changed("oidc-idp") || cmd.Flags().Changed("subject")
 		isLdap := cmd.Flags().Changed("ldap-config") || cmd.Flags().Changed("dn") || cmd.Flags().Changed("ldap-only")
+		kinds := 0
+		for _, k := range []bool{isSaml, isOidc, isLdap} {
+			if k {
+				kinds++
+			}
+		}
 		var body map[string]interface{}
 		switch {
-		case isSaml && isLdap:
-			return fmt.Errorf("pass either --saml-idp/--name-id or --ldap-config/--dn, not both")
+		case kinds > 1:
+			return fmt.Errorf("pass one kind of link: --saml-idp/--name-id, --oidc-idp/--subject or --ldap-config/--dn")
+		case isOidc:
+			if !cmd.Flags().Changed("oidc-idp") || strings.TrimSpace(subject) == "" {
+				return fmt.Errorf("an OpenID Connect link needs both --oidc-idp <connection-id> and --subject <subject>")
+			}
+			body = map[string]interface{}{"type": "oidc", "idp_id": oidcIdp, "subject": subject}
 		case isSaml:
 			if !cmd.Flags().Changed("saml-idp") || strings.TrimSpace(nameID) == "" {
 				return fmt.Errorf("a SAML link needs both --saml-idp <id> and --name-id <NameID>")
@@ -198,7 +232,7 @@ Examples:
 				body["ldap_only"] = true
 			}
 		default:
-			return fmt.Errorf("pass --saml-idp <id> --name-id <NameID>, or --ldap-config <id> [--dn <DN>]")
+			return fmt.Errorf("pass --saml-idp <id> --name-id <NameID>, --oidc-idp <id> --subject <subject>, or --ldap-config <id> [--dn <DN>]")
 		}
 
 		c, err := getClient()
@@ -230,8 +264,9 @@ Examples:
 
 var usersIdentitiesUnlinkCmd = &cobra.Command{
 	Use:   "unlink <user-id-or-email>",
-	Short: "Unlink a user's SAML, LDAP or social identity",
-	Long: `Unlink a user's SAML, LDAP or social identity (--type saml|ldap|social).
+	Short: "Unlink a user's SAML, OpenID Connect, LDAP or social identity",
+	Long: `Unlink a user's SAML, OpenID Connect, LDAP or social identity
+(--type saml|oidc|ldap|social).
 
 The user is signed out everywhere and notified. Unlinking LDAP also re-enables
 the local password (which usually needs a reset). Asks for confirmation on a
@@ -242,11 +277,11 @@ terminal; pass --yes in scripts.
 	RunE: func(cmd *cobra.Command, args []string) error {
 		typ, _ := cmd.Flags().GetString("type")
 		switch typ {
-		case "saml", "ldap", "social":
+		case "saml", "oidc", "ldap", "social":
 		case "":
-			return fmt.Errorf("--type is required (saml, ldap or social)")
+			return fmt.Errorf("--type is required (saml, oidc, ldap or social)")
 		default:
-			return fmt.Errorf("--type must be saml, ldap or social (got %q)", typ)
+			return fmt.Errorf("--type must be saml, oidc, ldap or social (got %q)", typ)
 		}
 
 		yes, _ := cmd.Flags().GetBool("yes")
@@ -489,12 +524,14 @@ func orName(names map[int]string, id int) string {
 func init() {
 	usersIdentitiesLinkCmd.Flags().Int("saml-idp", 0, "SAML identity provider config id")
 	usersIdentitiesLinkCmd.Flags().String("name-id", "", "NameID the SAML IdP asserts for this user")
+	usersIdentitiesLinkCmd.Flags().Int("oidc-idp", 0, "Enterprise OpenID Connect connection id")
+	usersIdentitiesLinkCmd.Flags().String("subject", "", "Subject that the OpenID Connect connection issues for this user (its user identifier claim)")
 	usersIdentitiesLinkCmd.Flags().Int("ldap-config", 0, "LDAP directory config id")
 	usersIdentitiesLinkCmd.Flags().String("dn", "", "LDAP distinguished name (omit to look it up by email/username)")
 	usersIdentitiesLinkCmd.Flags().Bool("ldap-only", false, "Also disable the user's local password (LDAP sign-in only)")
 	usersIdentitiesLinkCmd.Flags().String("mfa-challenge", "", "Id of an approved step_up MFA challenge (needed with 'lumo login' tokens)")
 
-	usersIdentitiesUnlinkCmd.Flags().String("type", "", "Identity to unlink: saml, ldap or social")
+	usersIdentitiesUnlinkCmd.Flags().String("type", "", "Identity to unlink: saml, oidc, ldap or social")
 	usersIdentitiesUnlinkCmd.Flags().BoolP("yes", "y", false, "Unlink without asking for confirmation")
 	usersIdentitiesUnlinkCmd.Flags().String("mfa-challenge", "", "Id of an approved step_up MFA challenge (needed with 'lumo login' tokens)")
 

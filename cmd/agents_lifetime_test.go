@@ -137,3 +137,36 @@ func TestRotateCredentialsHelpNamesTheLifetimeFlags(t *testing.T) {
 		}
 	}
 }
+
+// The verbs that switch an agent off match the API's meaning (CLI-5):
+// suspend → POST /disable (status suspended), deactivate → POST /deactivate
+// (status inactive). `disable` keeps its old result for scripts and is
+// deprecated; `enable` (alias activate) reactivates.
+func TestAgentsSuspendDeactivateAndDeprecatedDisable(t *testing.T) {
+	cases := []struct {
+		args []string
+		path string
+	}{
+		{[]string{"agents", "suspend", "agt_1"}, adminBase + "/agents/agt_1/disable"},
+		{[]string{"agents", "deactivate", "agt_1"}, adminBase + "/agents/agt_1/deactivate"},
+		{[]string{"agents", "disable", "agt_1"}, adminBase + "/agents/agt_1/deactivate"},
+		{[]string{"agents", "enable", "agt_1"}, adminBase + "/agents/agt_1/activate"},
+		{[]string{"agents", "activate", "agt_1"}, adminBase + "/agents/agt_1/activate"},
+	}
+	for _, tc := range cases {
+		_, reqs, err := runAgainstFakeServer(t, 200, `{"data":{"agentId":"agt_1"}}`, append(tc.args, "-o", "json")...)
+		if err != nil {
+			t.Fatalf("%v: %v", tc.args, err)
+		}
+		expectOneRequest(t, reqs, "POST", tc.path)
+	}
+
+	if agentsDisableCmd.Deprecated == "" || !strings.Contains(agentsDisableCmd.Deprecated, "suspend") {
+		t.Fatalf("disable must be deprecated and point to suspend, got %q", agentsDisableCmd.Deprecated)
+	}
+	for _, c := range []string{agentsSuspendCmd.Long, agentsDeactivateCmd.Long, agentsDisableCmd.Long} {
+		if !strings.Contains(c, "status suspended") || !strings.Contains(c, "status inactive") {
+			t.Fatalf("help must name both statuses:\n%s", c)
+		}
+	}
+}
