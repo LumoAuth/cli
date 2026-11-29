@@ -546,6 +546,8 @@ Two settings on the OAuth client, also on the Starter App:
 
 The README of each starter shows where to set them in the portal.
 
+The sign-out routes of the Express, FastAPI and Go starters (`/auth/logout`, and `/signout` in FastAPI and Go) refuse to be triggered by another site. A GET from the app's own pages or a typed address signs out at once; a GET from another site, or one without a `Sec-Fetch-Site` header, shows a page with a **Sign out** button; a POST must come from the app's own origin (`APP_URL`) or 403 is the answer. `SIGNOUT_ALLOWED_ORIGINS` in `.env` lists other trusted origins whose pages may POST a sign-out (empty by default).
+
 ### Organization
 
 The organization profile, its settings, the MFA policy and social login.

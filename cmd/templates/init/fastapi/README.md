@@ -39,3 +39,22 @@ not encrypted: anyone who holds the cookie can read the tokens. Serve the app
 over HTTPS in production and set `https_only=True` on `SessionMiddleware`.
 The cookie is about 3,200 characters with the default scopes; browsers refuse
 a cookie above 4,096 bytes, so request only the scopes that you need.
+
+## Sign-out protection
+
+Another site must not be able to sign the person out (logout CSRF), so the
+sign-out routes `/signout` and `/auth/logout` check where the request comes from:
+
+- A GET from this app's own pages (a click on **Sign out**) or a typed
+  address signs out at once. A GET from another site, or from a browser that
+  does not say where the request comes from (no `Sec-Fetch-Site` header),
+  shows a page that asks "Do you want to sign out?" with a **Sign out**
+  button. That page changes nothing.
+- A POST signs out only when its `Origin` is this app (`APP_URL`), or, without
+  `Origin` (or with `Origin: null`, which a page with
+  `Referrer-Policy: no-referrer` sends), when `Sec-Fetch-Site` is
+  `same-origin`. Anything else gets 403.
+
+To let pages of another trusted origin POST a sign-out, list it in
+`SIGNOUT_ALLOWED_ORIGINS` (comma-separated, empty by default). Keep `APP_URL`
+the public address of the app, because the check compares origins with it.

@@ -143,7 +143,7 @@ func mustTemplate(t *testing.T, path string) string {
 func TestFastAPITemplateEndsTheLumoAuthSession(t *testing.T) {
 	main := mustTemplate(t, "fastapi/main.py")
 	for _, want := range []string{
-		`@app.get("/signout")`,
+		`@app.api_route("/signout", methods=["GET", "POST"])`,
 		`<a href='/signout'>Sign out</a>`,
 		`request.session.pop("__lumoauth", None)`,
 		`"post_logout_redirect_uri": APP_URL + "/"`,

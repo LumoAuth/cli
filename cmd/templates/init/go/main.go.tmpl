@@ -2,7 +2,8 @@
 //
 // Wires /auth/login, /auth/callback, /auth/logout via lumo-auth-go's
 // chi-compatible middleware, and /signout, which also ends the LumoAuth
-// session. Protects /api/me behind a session cookie.
+// session. Protects /api/me behind a session cookie. signOutGuard
+// (signout.go) keeps other sites from signing the person out.
 //
 // The session cookie holds the access, refresh and ID tokens and must fit
 // in 4,096 characters: set the OAuth client to issue opaque access tokens
@@ -77,7 +78,7 @@ func main() {
 		// LumoAuth session through its end-session endpoint, which then
 		// redirects to appURL + "/" (register that address as a post-logout
 		// redirect URI on the client).
-		r.Get("/signout", func(w http.ResponseWriter, req *http.Request) {
+		signOut := func(w http.ResponseWriter, req *http.Request) {
 			tokens := lumoauth.TokensFromContext(req.Context())
 			if tokens == nil || tokens.IDToken == "" {
 				http.Redirect(w, req, "/auth/logout", http.StatusFound)
@@ -103,9 +104,17 @@ func main() {
 				"post_logout_redirect_uri": {appURL + "/"},
 			}
 			http.Redirect(w, req, auth.Client().BaseURL()+logout+"?"+query.Encode(), http.StatusFound)
-		})
+		}
+		// GET for the page's link, POST for the confirmation page of
+		// signOutGuard.
+		r.Get("/signout", signOut)
+		r.Post("/signout", signOut)
 	})
 
+	// SIGNOUT_ALLOWED_ORIGINS: other trusted origins whose pages may POST a
+	// sign-out (comma-separated; empty by default).
+	handler := signOutGuard(appURL, strings.Split(os.Getenv("SIGNOUT_ALLOWED_ORIGINS"), ","), r)
+
 	log.Printf("listening on %s", appURL)
-	log.Fatal(http.ListenAndServe(":"+port, r))
+	log.Fatal(http.ListenAndServe(":"+port, handler))
 }
