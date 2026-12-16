@@ -175,7 +175,7 @@ func (e *APIError) Hint() string {
 			case AuthAPIKey:
 				return fmt.Sprintf("This API key lacks the scope(s) %s (it has: %s). Create a key with those scopes at %s — read scopes never authorise writes.", strings.Join(req, ", "), g, portalKeys)
 			case AuthToken:
-				return fmt.Sprintf("Your login token lacks the scope(s) %s (it has: %s). Re-authenticate with 'lumo login --scope %s' (or the blanket 'admin' scope). If the server refuses the scope, an administrator must allow it on the 'lumoauth-cli' OAuth client.", strings.Join(req, ", "), g, strings.Join(req, ","))
+				return fmt.Sprintf("Your login token lacks the scope(s) %s (it has: %s). Re-authenticate with 'lumo login --scope %s' (or the blanket 'admin' scope). If the server refuses the scope, a full administrator must allow it in the portal: Applications → Provided by LumoAuth → LumoAuth CLI (first-party) → Configuration → Allowed scopes.", strings.Join(req, ", "), g, strings.Join(req, ","))
 			}
 			return "Missing scope(s): " + strings.Join(req, ", ")
 		}
@@ -185,7 +185,7 @@ func (e *APIError) Hint() string {
 			return "The signed-in user is not an administrator of this organization (needs the settings.manage permission). Ask an admin to grant it, or use an organization API key."
 		case strings.Contains(lower, "admin") && strings.Contains(lower, "scope"):
 			if e.Auth == AuthToken {
-				return "This token has no admin scope. Run 'lumo login' again (the CLI requests the 'admin' scope by default), or use an organization API key for scripts."
+				return "This token has no admin scope. A full administrator allows it in the portal (Applications → Provided by LumoAuth → LumoAuth CLI (first-party) → Configuration → Allowed scopes); then run 'lumo login' again. Or run 'lumo logout' and use an organization API key."
 			}
 			return "This API key has no admin scope for this operation. Create a key with the right admin:<resource>:<read|write> scopes at " + portalKeys
 		case strings.Contains(lower, "cross-tenant") || strings.Contains(lower, "tenant"):

@@ -4,65 +4,34 @@ import session from "express-session";
 import cookieParser from "cookie-parser";
 import { lumoAuthMiddleware, requireAuth } from "@lumoauth/express";
 
+const port = process.env.PORT || 3000;
+// The app's own address, as the browser sees it.
+const appUrl = new URL(process.env.APP_URL || `http://localhost:${port}`);
+const localHttp = appUrl.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(appUrl.hostname);
+
 const app = express();
+
+// Behind a proxy that ends HTTPS, Express must read the public address from the
+// X-Forwarded-* headers. Any client can send these headers, so name the proxies
+// that may set them: TRUST_PROXY is their addresses or networks ("10.0.0.5",
+// "loopback"), or the number of proxies in front of the app ("1").
+const trustProxy = (process.env.TRUST_PROXY || "").trim();
+if (trustProxy.toLowerCase() === "true") {
+  throw new Error("TRUST_PROXY=true trusts every client. Name your proxy: its address, or the number of proxies.");
+}
+if (trustProxy) app.set("trust proxy", /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
+else if (appUrl.protocol === "https:") {
+  console.warn("APP_URL is https and TRUST_PROXY is empty. If a proxy ends HTTPS in front of this app, sign-in fails until you set TRUST_PROXY.");
+}
+
 app.use(cookieParser());
 app.use(session({
   secret: process.env.SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
-  cookie: { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" },
+  // The cookie goes over HTTPS only, except on http://localhost.
+  cookie: { httpOnly: true, sameSite: "lax", secure: !localHttp },
 }));
-
-const port = process.env.PORT || 3000;
-// The app's own address. Sign-out comes back to APP_URL + "/".
-const appUrl = (process.env.APP_URL || `http://localhost:${port}`).replace(/\/+$/, "");
-
-// Keeps other sites from signing the person out (logout CSRF). Runs before
-// the SDK's /auth/logout:
-// - GET signs out at once only when the browser says that the request is not
-//   cross-site (Sec-Fetch-Site same-origin, or none for a typed address or a
-//   bookmark). Otherwise it answers a confirmation page with a button that
-//   POSTs to the same route, and changes nothing.
-// - POST signs out only when it comes from this app: Origin is the app's own
-//   origin (or one of SIGNOUT_ALLOWED_ORIGINS), or, without Origin (or with
-//   Origin "null", which a page with Referrer-Policy: no-referrer sends),
-//   Sec-Fetch-Site is same-origin. The browser sets Sec-Fetch-Site; a page
-//   cannot forge it. Anything else is refused with 403.
-const signOutOrigins = new Set([
-  new URL(appUrl).origin,
-  ...(process.env.SIGNOUT_ALLOWED_ORIGINS || "").split(",").map((o) => o.trim().replace(/\/+$/, "")).filter(Boolean),
-]);
-app.all("/auth/logout", (req, res, next) => {
-  const site = req.get("sec-fetch-site");
-  if (req.method === "GET" || req.method === "HEAD") {
-    if (site === "same-origin" || site === "none") return next();
-    return res
-      .status(200)
-      .set({
-        "Cache-Control": "no-store",
-        "X-Content-Type-Options": "nosniff",
-        "X-Frame-Options": "DENY",
-        // Not no-referrer: then the button's POST would carry Origin "null".
-        "Referrer-Policy": "same-origin",
-        // No form-action: the sign-out redirects to LumoAuth, and Chromium
-        // applies form-action to every redirect after a form submission.
-        "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
-      })
-      .type("html")
-      .send(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Sign out</title></head>
-<body><p>Do you want to sign out?</p>
-<form method="post" action="/auth/logout"><button type="submit">Sign out</button></form>
-</body></html>
-`);
-  }
-  if (req.method === "POST") {
-    const origin = req.get("origin") === "null" ? undefined : req.get("origin");
-    if (origin ? signOutOrigins.has(origin) : site === "same-origin") return next();
-    return res.status(403).type("text").send("Sign-out refused: the request did not come from this app.");
-  }
-  return res.status(405).set("Allow", "GET, POST").end();
-});
 
 // Wires GET /auth/login, GET /auth/callback, GET|POST /auth/logout. Sets
 // req.user from the session for downstream handlers.
@@ -73,19 +42,32 @@ app.use(lumoAuthMiddleware({
   // Leave LUMO_CLIENT_SECRET empty for a public (PKCE-only) client such as
   // the Starter App.
   clientSecret: process.env.LUMO_CLIENT_SECRET || undefined,
-  // An absolute address, so that /auth/logout also ends the LumoAuth
-  // session (with a relative path such as "/", @lumoauth/express 1.7.0
-  // clears only this app's session and the person stays signed in at
-  // LumoAuth). Register it as a post-logout redirect URI on the client.
-  postLogoutRedirect: `${appUrl}/`,
+  // Register this address as a post-logout redirect URI on the client.
+  postLogoutRedirect: `${appUrl.origin}/`,
 }));
+
+// Text that comes from a person or a token is not safe in HTML: an email
+// address can contain < and >. Escape each value that you put into a page.
+const escapeHtml = (value) =>
+  String(value).replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+
+// A second line of defence: the browser runs no script, style or frame on
+// these pages. Allow here what your own pages need.
+const sendPage = (res, html) =>
+  res
+    .set({
+      "Content-Security-Policy": "default-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+      "X-Content-Type-Options": "nosniff",
+    })
+    .type("html")
+    .send(`<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>LumoAuth Express starter</title></head>\n<body>${html}</body></html>\n`);
 
 app.get("/", (req, res) => {
   if (!req.user) return res.redirect("/auth/login");
-  res.send(`<h1>Hi ${req.user.email}</h1><a href="/auth/logout">Sign out</a>`);
+  sendPage(res, `<h1>Hi ${escapeHtml(req.user.email ?? req.user.sub)}</h1><a href="/auth/logout">Sign out</a>`);
 });
 
 // Protected route: requireAuth() rejects with 401 when no session.
 app.get("/api/me", requireAuth(), (req, res) => res.json(req.user));
 
-app.listen(port, () => console.log(appUrl));
+app.listen(port, () => console.log(appUrl.origin));

@@ -139,6 +139,11 @@ func runDevStart(cmd *cobra.Command, args []string) error {
 		}
 	}
 
+	// On stderr, so that the JSON answer on stdout stays clean.
+	if note := shortenedTTLNote(devStartTTL, out.Data); note != "" {
+		fmt.Fprintln(os.Stderr, note)
+	}
+
 	if !getPrinter().IsTable() {
 		getPrinter().PrintResult(resp)
 		return nil
@@ -167,6 +172,30 @@ func runDevStart(cmd *cobra.Command, args []string) error {
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintf(os.Stderr, "Tear down with: lumo dev stop %s\n", out.Data.Slug)
 	return nil
+}
+
+// shortenedTTLNote says when the sandbox ends earlier than --ttl-hours asked:
+// the server caps the lifetime and does not mention it. Empty when the person
+// got what they asked for, or when the answer does not say.
+func shortenedTTLNote(requestedHours int, s sandboxRow) string {
+	if s.ExpiresAt == nil || requestedHours <= 0 {
+		return ""
+	}
+	created, err := time.Parse(time.RFC3339, s.CreatedAt)
+	if err != nil {
+		return ""
+	}
+	expires, err := time.Parse(time.RFC3339, *s.ExpiresAt)
+	if err != nil {
+		return ""
+	}
+	// Half an hour of tolerance: the two times are not taken at once.
+	granted := int(expires.Sub(created).Round(time.Hour).Hours())
+	if granted >= requestedHours {
+		return ""
+	}
+	return fmt.Sprintf("! You asked for %d hours. The sandbox gets %d: that is the longest lifetime. It ends at %s.",
+		requestedHours, granted, *s.ExpiresAt)
 }
 
 func runDevStop(cmd *cobra.Command, args []string) error {

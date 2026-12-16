@@ -35,7 +35,7 @@ func init() {
 	rootCmd.AddCommand(initCmd)
 	initCmd.Flags().StringVar(&initFramework, "framework", "", "Starter to scaffold: next | express | fastapi | go")
 	initCmd.Flags().StringVar(&initDir, "dir", ".", "Target directory (created if missing)")
-	initCmd.Flags().StringVar(&initOrgID, "org", "", "Organization slug to pre-fill in .env (defaults to current credentials)")
+	initCmd.Flags().StringVar(&initOrgID, "org", "", "Organization slug to pre-fill in .env (defaults to LUMO_ORG, then the active profile)")
 	initCmd.Flags().StringVar(&initClientID, "client-id", "", "OAuth client ID to pre-fill in .env (e.g. the Starter App's, from the dashboard Quickstart page)")
 	initCmd.Flags().StringVar(&initSDKPath, "sdk-path", "", "Install the LumoAuth SDK from a local source checkout (the directory containing sdk-js, sdk-python and sdk-go) instead of the package registry. Defaults to $LUMO_SDK_PATH")
 }
@@ -53,7 +53,7 @@ working on the SDK itself, pass --sdk-path (or set LUMO_SDK_PATH) pointing at
 a LumoAuth source checkout and the starter installs from those local sources.
 
 Available starters:
-  next      Next.js 14 (App Router) + @lumoauth/nextjs
+  next      Next.js 16 (App Router) + @lumoauth/nextjs
   express   Express.js + @lumoauth/express middleware
   fastapi   FastAPI + lumoauth Python SDK
   go        Go (chi router) + lumo-auth-go middleware
@@ -69,7 +69,7 @@ var initForce bool
 func init() { initCmd.Flags().BoolVar(&initForce, "force", false, "Overwrite existing files") }
 
 var supportedFrameworks = map[string]string{
-	"next":    "Next.js 14 (App Router) + @lumoauth/nextjs",
+	"next":    "Next.js 16 (App Router) + @lumoauth/nextjs",
 	"express": "Express.js + @lumoauth/express middleware",
 	"fastapi": "FastAPI + lumoauth Python SDK",
 	"go":      "Go (chi router) + lumo-auth-go middleware",
@@ -96,19 +96,16 @@ func runInit(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	// Pre-fill values for the .env. Prefer explicit --org, then credentials.
-	// The base URL always follows the logged-in profile, so --org still
-	// targets the same (possibly local) server.
-	orgID := initOrgID
-	baseURL := "https://app.lumoauth.dev"
-	if creds, _ := config.LoadCredentials(); creds != nil {
-		if orgID == "" {
-			orgID = creds.OrgID
-		}
-		if creds.BaseURL != "" {
-			baseURL = creds.BaseURL
-		}
+	// Pre-fill values for the .env with the precedence of every other command:
+	// flags, environment, config file, then the active profile. So the starter
+	// talks to the region and organization that the CLI itself uses.
+	cfg, err := config.Load("", initOrgID, flagBaseURL, "", false)
+	if err != nil {
+		return err
 	}
+	creds, _ := config.LoadCredentials()
+	cfg.InheritFromProfile(creds)
+	orgID, baseURL := cfg.OrgID, cfg.BaseURL
 	if orgID == "" {
 		orgID = "your-organization-slug"
 	}
@@ -213,16 +210,16 @@ func runInit(cmd *cobra.Command, args []string) error {
 	fmt.Fprintln(os.Stderr, "Next steps:")
 	switch initFramework {
 	case "next":
+		fmt.Fprintln(os.Stderr, "  Register http://localhost:3000/ as a post-logout redirect URI on the OAuth client, so that sign-out returns to the app (README.md).")
 		fmt.Fprintln(os.Stderr, "  cd "+initDir+" && npm install && npm run dev")
 	case "express":
 		fmt.Fprintln(os.Stderr, "  Register http://localhost:3000/ as a post-logout redirect URI on the OAuth client, so that sign-out returns to the app (README.md).")
 		fmt.Fprintln(os.Stderr, "  cd "+initDir+" && npm install && npm start")
 	case "fastapi":
-		fmt.Fprintln(os.Stderr, "  Register http://localhost:3000/ as a post-logout redirect URI on the OAuth client, so that /signout returns to the app (README.md).")
+		fmt.Fprintln(os.Stderr, "  Register http://localhost:3000/ as a post-logout redirect URI on the OAuth client, so that sign-out returns to the app (README.md).")
 		fmt.Fprintln(os.Stderr, "  cd "+initDir+" && python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt && uvicorn main:app --reload --port 3000")
 	case "go":
-		fmt.Fprintln(os.Stderr, "  Set the OAuth client's access token format to Opaque tokens: the session cookie cannot hold a JWT access token (README.md).")
-		fmt.Fprintln(os.Stderr, "  Register http://localhost:3000/ as a post-logout redirect URI on the OAuth client, so that /signout returns to the app.")
+		fmt.Fprintln(os.Stderr, "  Register http://localhost:3000/ as a post-logout redirect URI on the OAuth client, so that sign-out returns to the app (README.md).")
 		fmt.Fprintln(os.Stderr, "  cd "+initDir+" && go mod tidy && go run .")
 	}
 	return nil

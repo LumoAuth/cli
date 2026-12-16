@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -31,7 +33,7 @@ func TestLocalSDKRewrite(t *testing.T) {
 			}},
 			tmpl: "next/package.json", rel: "package.json",
 			want: `"@lumoauth/shared": "file:./vendor/lumoauth-shared-1.0.0.tgz",`,
-			gone: `"@lumoauth/nextjs": "^1.0.0"`,
+			gone: `"@lumoauth/nextjs": "^1.8.1"`,
 		},
 		{
 			name: "express",
@@ -40,7 +42,7 @@ func TestLocalSDKRewrite(t *testing.T) {
 			}},
 			tmpl: "express/package.json", rel: "package.json",
 			want: `"@lumoauth/express": "file:./vendor/lumoauth-express-1.0.0.tgz"`,
-			gone: `"@lumoauth/express": "^1.7.0"`,
+			gone: `"@lumoauth/express": "^1.8.1"`,
 		},
 		{
 			name: "fastapi",
@@ -72,59 +74,37 @@ func TestLocalSDKRewrite(t *testing.T) {
 	}
 }
 
-// CLI-16: the Express starter signs the person out at LumoAuth too. With a
-// relative postLogoutRedirect, @lumoauth/express 1.7.0 clears only the
-// app's session, so the template passes an absolute address.
-func TestExpressTemplateEndsTheLumoAuthSession(t *testing.T) {
-	server := mustTemplate(t, "express/server.js")
-	for _, want := range []string{
-		"postLogoutRedirect: `${appUrl}/`",
-		"process.env.APP_URL || `http://localhost:${port}`",
+// Sign-out of every starter ends the LumoAuth session and returns to the app:
+// the SDK releases that the starters pin do that themselves, with the app's
+// address as the post-logout redirect URI.
+func TestTemplatesEndTheLumoAuthSession(t *testing.T) {
+	for path, wants := range map[string][]string{
+		"express/server.js":        {"postLogoutRedirect: `${appUrl.origin}/`", `<a href="/auth/logout">`},
+		"express/package.json":     {`"@lumoauth/express": "^1.8.1"`},
+		"fastapi/main.py":          {`post_logout_redirect=f"{APP_URL}/"`, `<a href="/auth/logout">`},
+		"fastapi/requirements.txt": {"lumoauth[fastapi]>=1.8.0"},
+		"go/main.go.tmpl":          {`PostLogoutRedirect:   appURL + "/"`, `r.Get("/signout", auth.LogoutHandler())`, `r.Post("/signout", auth.LogoutHandler())`},
+		"go/go.mod.tmpl":           {"github.com/lumoauth/lumo-auth-go v1.8.0"},
+		"go/go.sum":                {"github.com/lumoauth/lumo-auth-go v1.8.0 h1:", "github.com/lumoauth/lumo-auth-go v1.8.0/go.mod h1:"},
+		"next/package.json":        {`"@lumoauth/nextjs": "^1.8.1"`, `"next": "^16.`},
+		"next/app/page.tsx":        {"/register`", "<SignIn signUpUrl={signUpUrl} />"},
 	} {
-		if !strings.Contains(server, want) {
-			t.Errorf("express/server.js lacks %q", want)
+		src := mustTemplate(t, path)
+		for _, want := range wants {
+			if !strings.Contains(src, want) {
+				t.Errorf("%s lacks %q", path, want)
+			}
 		}
 	}
-	if env := mustTemplate(t, "express/.env"); !strings.Contains(env, "APP_URL=http://localhost:3000") {
-		t.Errorf("express/.env lacks APP_URL")
-	}
-	if pkg := mustTemplate(t, "express/package.json"); !strings.Contains(pkg, `"@lumoauth/express": "^1.7.0"`) {
-		t.Errorf("express/package.json must need @lumoauth/express 1.7.0 or later")
-	}
-	if readme := mustTemplate(t, "express/README.md"); !strings.Contains(readme, "Post-logout redirect URIs") {
-		t.Errorf("express/README.md must say how to register the post-logout address")
-	}
-}
-
-// CLI-16: the Go starter works with lumo-auth-go v1.7.0: it tells to use
-// opaque access tokens (a JWT access token does not fit in the session
-// cookie) and signs out at LumoAuth through /signout, because /auth/logout
-// of v1.7.0 ends only the app's session.
-func TestGoTemplateWorksWithTheReleasedSDK(t *testing.T) {
-	main := mustTemplate(t, "go/main.go.tmpl")
-	for _, want := range []string{
-		`r.Get("/signout"`,
-		`<a href=\"/signout\">Sign out</a>`,
-		`auth.Client().OrgPath("/oauth/logout")`,
-		`"post_logout_redirect_uri": {appURL + "/"}`,
-		`"id_token_hint":            {tokens.IDToken}`,
-		"opaque access tokens",
-	} {
-		if !strings.Contains(main, want) {
-			t.Errorf("go/main.go.tmpl lacks %q", want)
+	for _, d := range []string{"express", "fastapi", "go"} {
+		if env := mustTemplate(t, d+"/.env"); !strings.Contains(env, "APP_URL=http://localhost:3000") {
+			t.Errorf("%s/.env lacks APP_URL", d)
 		}
 	}
-	if mod := mustTemplate(t, "go/go.mod.tmpl"); !strings.Contains(mod, "github.com/lumoauth/lumo-auth-go v1.7.0") {
-		t.Errorf("go/go.mod.tmpl must require lumo-auth-go v1.7.0")
-	}
-	readme := mustTemplate(t, "go/README.md")
-	for _, want := range []string{"Opaque tokens", "securecookie: the value is too long", "Post-logout redirect URIs", "/signout"} {
-		if !strings.Contains(readme, want) {
-			t.Errorf("go/README.md lacks %q", want)
+	for _, d := range []string{"express", "fastapi", "go", "next"} {
+		if readme := mustTemplate(t, d+"/README.md"); !strings.Contains(readme, "Post-logout redirect URIs") {
+			t.Errorf("%s/README.md must say how to register the post-logout address", d)
 		}
-	}
-	if env := mustTemplate(t, "go/.env"); !strings.Contains(env, "APP_URL=http://localhost:3000") {
-		t.Errorf("go/.env lacks APP_URL")
 	}
 }
 
@@ -137,30 +117,31 @@ func mustTemplate(t *testing.T, path string) string {
 	return string(data)
 }
 
-// CLI-17: the FastAPI starter signs out at LumoAuth too: /auth/logout of
-// lumoauth 1.7.0 ends only the app's session, so the page links to a
-// /signout route that goes through the end-session endpoint.
-func TestFastAPITemplateEndsTheLumoAuthSession(t *testing.T) {
-	main := mustTemplate(t, "fastapi/main.py")
-	for _, want := range []string{
-		`@app.api_route("/signout", methods=["GET", "POST"])`,
-		`<a href='/signout'>Sign out</a>`,
-		`request.session.pop("__lumoauth", None)`,
-		`"post_logout_redirect_uri": APP_URL + "/"`,
-		`"id_token_hint": tokens["id_token"]`,
-		`/api/v1/oauth/logout?{query}`,
-	} {
-		if !strings.Contains(main, want) {
-			t.Errorf("fastapi/main.py lacks %q", want)
+// The starter's .env gets the organization and the region that every other
+// command uses: flags, then the environment, then the active profile.
+func TestInitFillsTheEnvironmentFromTheConfiguration(t *testing.T) {
+	t.Setenv("LUMO_CONFIG_DIR", t.TempDir())
+	t.Setenv("LUMO_ORG", "acme-eu")
+	t.Setenv("LUMO_BASE_URL", "https://eu.app.lumoauth.dev")
+	t.Setenv("LUMO_SDK_PATH", "")
+	run := func(args ...string) string {
+		dir := t.TempDir()
+		resetCommandFlags(rootCmd)
+		rootCmd.SetArgs(append([]string{"init", "--framework", "express", "--dir", dir}, args...))
+		defer func() { rootCmd.SetArgs(nil); resetCommandFlags(rootCmd) }()
+		if err := rootCmd.Execute(); err != nil {
+			t.Fatal(err)
 		}
+		env, err := os.ReadFile(filepath.Join(dir, ".env"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(env)
 	}
-	if req := mustTemplate(t, "fastapi/requirements.txt"); !strings.Contains(req, "lumoauth[fastapi]>=1.7.0") {
-		t.Errorf("fastapi/requirements.txt must need lumoauth 1.7.0 or later")
+	if env := run(); !strings.Contains(env, "LUMO_BASE_URL=https://eu.app.lumoauth.dev\nLUMO_ORG_ID=acme-eu\n") {
+		t.Errorf("environment ignored:\n%s", env)
 	}
-	if env := mustTemplate(t, "fastapi/.env"); !strings.Contains(env, "APP_URL=http://localhost:3000") {
-		t.Errorf("fastapi/.env lacks APP_URL")
-	}
-	if readme := mustTemplate(t, "fastapi/README.md"); !strings.Contains(readme, "Post-logout redirect URIs") || !strings.Contains(readme, "/signout") {
-		t.Errorf("fastapi/README.md must explain /signout and the registration")
+	if env := run("--org", "other", "--base-url", "https://lumo.example"); !strings.Contains(env, "LUMO_BASE_URL=https://lumo.example\nLUMO_ORG_ID=other\n") {
+		t.Errorf("flags ignored:\n%s", env)
 	}
 }

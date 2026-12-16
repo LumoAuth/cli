@@ -85,7 +85,7 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 			add(doctorCheck{Name: "scopes", Status: "ok", Detail: strings.Join(cr.Scopes, " ")})
 		} else {
 			add(doctorCheck{Name: "scopes", Status: "fail", Detail: strings.Join(cr.Scopes, " "),
-				Hint: "No admin scope: 'lumo' resource commands will get 403. Run 'lumo login' (requests 'admin' by default) or use an API key"})
+				Hint: "No admin scope: 'lumo' resource commands will get 403. Allow the scope for the CLI in the portal (Applications → Provided by LumoAuth → LumoAuth CLI (first-party) → Configuration → Allowed scopes) and run 'lumo login' again, or run 'lumo logout' and use an API key"})
 		}
 	case client.AuthAPIKey:
 		add(doctorCheck{Name: "credential", Status: "ok", Detail: "API key " + maskSecret(cfg.APIKey) + " (scopes enforced per resource)"})

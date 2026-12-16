@@ -49,10 +49,9 @@ var appsListCmd = &cobra.Command{
 
 		var result struct {
 			Data []struct {
-				ID       string `json:"id"`
 				ClientID string `json:"clientId"`
 				Name     string `json:"name"`
-				Type     string `json:"applicationType"`
+				IsPublic bool   `json:"isPublic"`
 				Active   bool   `json:"isActive"`
 			} `json:"data"`
 			Meta struct {
@@ -68,7 +67,7 @@ var appsListCmd = &cobra.Command{
 			rows[i] = []string{
 				a.ClientID,
 				a.Name,
-				a.Type,
+				clientKind(a.IsPublic),
 				boolIcon(a.Active),
 			}
 		}
@@ -143,11 +142,7 @@ var appsCreateCmd = &cobra.Command{
 			} `json:"data"`
 		}
 		_ = json.Unmarshal(resp, &created)
-		kind := "confidential"
-		if created.Data.IsPublic {
-			kind = "public"
-		}
-		p.PrintSuccess(fmt.Sprintf("Application '%s' created (%s client)", name, kind))
+		p.PrintSuccess(fmt.Sprintf("Application '%s' created (%s client)", name, clientKind(created.Data.IsPublic)))
 		if created.Data.ClientID != "" {
 			fmt.Printf("Client ID:     %s\n", created.Data.ClientID)
 		}
@@ -159,6 +154,15 @@ var appsCreateCmd = &cobra.Command{
 		}
 		return nil
 	},
+}
+
+// clientKind names the client type of RFC 6749: a public client has no
+// secret and signs in with PKCE, a confidential one authenticates.
+func clientKind(isPublic bool) string {
+	if isPublic {
+		return "public"
+	}
+	return "confidential"
 }
 
 // appCreateBody turns --type into the fields that POST /clients reads: a

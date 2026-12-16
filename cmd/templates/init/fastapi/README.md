@@ -1,60 +1,38 @@
 # LumoAuth FastAPI Starter
 
+A FastAPI service with sign-in routes and one protected API route.
+
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 uvicorn main:app --reload --port 3000
 ```
 
-Then visit http://localhost:3000.
+Visit http://localhost:3000. The app sends you to the sign-in page of your organization and back.
 
-Sets up `/auth/login`, `/auth/callback`, `/auth/logout` via the LumoAuth
-Python SDK's FastAPI router. The `get_current_user` dependency injects the
-signed-in user into protected routes (`/api/me`).
+## The application in LumoAuth
 
-OAuth client redirect URI: `http://localhost:3000/auth/callback` (already
-allowed on the **Starter App** client). If you run on another port, register
-that port's `/auth/callback` on the client too.
+`LUMO_CLIENT_ID` in `.env` is the client ID of your application. The **Starter App** of your organization already allows the redirect URI `http://localhost:3000/auth/callback`. Copy its client ID from **Applications** in the portal. To use an application of your own, create it there with that redirect URI. For the type **Web application**, set `LUMO_CLIENT_SECRET` too. If you run on another port, register that port's `/auth/callback` and change `APP_URL`.
 
-## Sign out
+Register the address that sign-out returns to: open the application's **Configuration** tab, expand **Logout**, enter `http://localhost:3000/` under **Post-logout redirect URIs**, and click **Save configuration**. The Starter App has none. Without it, sign-out still ends the LumoAuth session, but the browser stays on the LumoAuth signed-out page.
 
-`/auth/logout` of the router ends only the app's session: the person stays
-signed in at LumoAuth, so the next `/auth/login` needs no password. The page
-links to `/signout` instead, which removes the router's data from the session
-and sends the browser to LumoAuth's end-session endpoint. LumoAuth ends its
-session and redirects to `APP_URL/` (`http://localhost:3000/`).
+## Routes
 
-Register that address on the client: in the portal, open the application's
-**Configuration** tab, expand **Logout**, enter `http://localhost:3000/` under
-**Post-logout redirect URIs**, and click **Save configuration**. The Starter
-App has none. Without it, sign-out still ends the LumoAuth session, but the
-browser stays on LumoAuth's signed-out page. In production, set `APP_URL` to
-your public address and register `APP_URL/`.
+- `GET /`: sends a signed-out visitor to `/auth/login`, or greets the signed-in person.
+- `GET /api/me`: the profile of the signed-in person as JSON, or `401` without a session.
+- `GET /auth/login` and `GET /auth/callback`: the sign-in, with Authorization Code and PKCE.
+- `GET` and `POST /auth/logout`: clears the session, revokes the refresh token and ends the LumoAuth session. Another site cannot sign the person out: a link there leads to a page that asks first, and a form there gets `403`.
 
-## Where the tokens are kept
+## In production
 
-The router keeps the profile and the access, refresh and ID tokens in
-Starlette's session, which is a cookie that is signed with `SESSION_SECRET`,
-not encrypted: anyone who holds the cookie can read the tokens. Serve the app
-over HTTPS in production and set `https_only=True` on `SessionMiddleware`.
-The cookie is about 3,200 characters with the default scopes; browsers refuse
-a cookie above 4,096 bytes, so request only the scopes that you need.
+- Set `APP_URL` to your public `https://` address. The browser then sends the session cookie over HTTPS only. Register `APP_URL/auth/callback` as a redirect URI and `APP_URL/` as a post-logout redirect URI.
+- When a proxy ends HTTPS in front of the app, tell Uvicorn its address, so that it reads the public address from the headers of the proxy. Name only your own proxy, because any client can send these headers:
 
-## Sign-out protection
+  ```bash
+  uvicorn main:app --port 3000 --proxy-headers --forwarded-allow-ips 10.0.0.5
+  ```
 
-Another site must not be able to sign the person out (logout CSRF), so the
-sign-out routes `/signout` and `/auth/logout` check where the request comes from:
+- The session cookie holds the profile and the tokens. `SESSION_SECRET` signs it and does not encrypt it, so a person who has the cookie can read the tokens. Browsers refuse a cookie above 4,096 bytes: ask only for the scopes that you need.
+- The session lasts as long as its cookie, 14 days by default. Set `max_age` of `SessionMiddleware` to change it.
 
-- A GET from this app's own pages (a click on **Sign out**) or a typed
-  address signs out at once. A GET from another site, or from a browser that
-  does not say where the request comes from (no `Sec-Fetch-Site` header),
-  shows a page that asks "Do you want to sign out?" with a **Sign out**
-  button. That page changes nothing.
-- A POST signs out only when its `Origin` is this app (`APP_URL`), or, without
-  `Origin` (or with `Origin: null`, which a page with
-  `Referrer-Policy: no-referrer` sends), when `Sec-Fetch-Site` is
-  `same-origin`. Anything else gets 403.
-
-To let pages of another trusted origin POST a sign-out, list it in
-`SIGNOUT_ALLOWED_ORIGINS` (comma-separated, empty by default). Keep `APP_URL`
-the public address of the app, because the check compares origins with it.
+Text that comes from a person or a token, such as an email address, can contain `<` and `>`. `main.py` escapes it with `html.escape`. Do the same for everything that you add, or use a template engine that escapes by itself.

@@ -119,78 +119,32 @@ func TestRule(t *testing.T) {
 	}
 }
 
-// Pass 3, sign-out rule: the Express and FastAPI starters guard their
-// sign-out routes the same way (checked by content here and live in a
-// browser), and the Go starter wraps its handler in the guard.
+// The Go starter wraps its handler in the guard. The Express and FastAPI
+// starters have none of their own: their SDKs guard /auth/logout, and a second
+// guard in the template would be one more copy to keep right.
 func TestStarterSignOutRoutesAreGuarded(t *testing.T) {
-	express := mustTemplate(t, "express/server.js")
-	for _, want := range []string{
-		`app.all("/auth/logout", (req, res, next) => {`,
-		`if (site === "same-origin" || site === "none") return next();`,
-		`<form method="post" action="/auth/logout">`,
-		`"Cache-Control": "no-store"`,
-		`const origin = req.get("origin") === "null" ? undefined : req.get("origin");`,
-		`if (origin ? signOutOrigins.has(origin) : site === "same-origin") return next();`,
-		`"Referrer-Policy": "same-origin"`,
-		`res.status(403)`,
-		`process.env.SIGNOUT_ALLOWED_ORIGINS`,
-	} {
-		if !strings.Contains(express, want) {
-			t.Errorf("express/server.js lacks %q", want)
-		}
-	}
-	// The guard must run before the SDK's /auth/logout.
-	if strings.Index(express, `app.all("/auth/logout"`) > strings.Index(express, "app.use(lumoAuthMiddleware(") {
-		t.Errorf("express/server.js: the sign-out guard must be registered before lumoAuthMiddleware")
-	}
-
-	fastapi := mustTemplate(t, "fastapi/main.py")
-	for _, want := range []string{
-		`SIGN_OUT_PATHS = {"/signout", "/auth/logout"}`,
-		`@app.middleware("http")`,
-		`if site in ("same-origin", "none"):`,
-		`<form method="post" action="{path}">`,
-		`"Cache-Control": "no-store"`,
-		`origin = request.headers.get("origin")`,
-		`if origin == "null":`,
-		`if (origin in SIGN_OUT_ORIGINS) if origin else site == "same-origin":`,
-		`"Referrer-Policy": "same-origin"`,
-		`status_code=403`,
-		`@app.api_route("/signout", methods=["GET", "POST"])`,
-		`SIGNOUT_ALLOWED_ORIGINS`,
-	} {
-		if !strings.Contains(fastapi, want) {
-			t.Errorf("fastapi/main.py lacks %q", want)
-		}
-	}
-
-	// form-action on the confirmation page blocks the redirect to LumoAuth
-	// after its POST (seen in Chromium during the live check).
-	for name, src := range map[string]string{"express/server.js": express, "fastapi/main.py": fastapi} {
-		if strings.Contains(src, "form-action") && !strings.Contains(src, "No form-action") {
-			t.Errorf("%s: the confirmation page must not restrict form-action", name)
-		}
-		if strings.Contains(src, "form-action 'self'") {
-			t.Errorf("%s: the confirmation page must not restrict form-action", name)
-		}
-	}
-
 	goMain := mustTemplate(t, "go/main.go.tmpl")
 	for _, want := range []string{
-		`handler := signOutGuard(appURL, strings.Split(os.Getenv("SIGNOUT_ALLOWED_ORIGINS"), ","), r)`,
+		`handler := signOutGuard(appURL, extraOrigins, r)`,
 		`http.ListenAndServe(":"+port, handler)`,
-		`r.Post("/signout", signOut)`,
+		`LogoutAllowedOrigins: logoutOrigins`,
 	} {
 		if !strings.Contains(goMain, want) {
 			t.Errorf("go/main.go.tmpl lacks %q", want)
 		}
 	}
-	for _, d := range []string{"express", "fastapi", "go"} {
-		if env := mustTemplate(t, d+"/.env"); !strings.Contains(env, "SIGNOUT_ALLOWED_ORIGINS=") {
-			t.Errorf("%s/.env lacks SIGNOUT_ALLOWED_ORIGINS", d)
-		}
-		if readme := mustTemplate(t, d+"/README.md"); !strings.Contains(readme, "## Sign-out protection") {
-			t.Errorf("%s/README.md lacks the sign-out protection section", d)
+	if env := mustTemplate(t, "go/.env"); !strings.Contains(env, "SIGNOUT_ALLOWED_ORIGINS=") {
+		t.Error("go/.env lacks SIGNOUT_ALLOWED_ORIGINS")
+	}
+	if readme := mustTemplate(t, "go/README.md"); !strings.Contains(readme, "## Sign-out protection") {
+		t.Error("go/README.md lacks the sign-out protection section")
+	}
+	for _, path := range []string{"express/server.js", "fastapi/main.py"} {
+		src := strings.ToLower(mustTemplate(t, path))
+		for _, copy := range []string{"sec-fetch-site", "do you want to sign out"} {
+			if strings.Contains(src, copy) {
+				t.Errorf("%s has a sign-out guard of its own (%q): the SDK has it", path, copy)
+			}
 		}
 	}
 }

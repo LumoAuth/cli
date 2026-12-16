@@ -54,17 +54,25 @@ Log in to a second org under a separate name with --profile:
 and switch between them with 'lumo profile use <name>' (or per-command
 via --profile / LUMO_PROFILE).
 
-Scopes: the token carries exactly what you ask for. By default that is
+Scopes: the token never carries more than you ask for. By default that is
 openid profile email + the blanket 'admin' scope, which is what every
 'lumo' resource command needs. For a least-privilege session request
 resource scopes instead, for example:
 
   lumo login --org acme-corp --scope openid,admin:users:read,admin:audit:read
 
-The well-known first-party client 'lumoauth-cli' is auto-provisioned
-on the server the first time you log in to an organization. If your
-administrator narrowed that client's allowed scopes, requesting more
-fails with invalid_scope.`,
+The organization decides which scopes the CLI may have. The server creates
+the CLI's OAuth client ('lumoauth-cli') the first time you sign in to an
+organization, and that client does not allow 'admin' until an administrator
+adds it. Until then, 'lumo login' without --scope signs you in without
+'admin' and says so. The resource commands then answer 403 until the scope
+is allowed, or until you run 'lumo logout' and set LUMO_API_KEY. A scope
+that you name with --scope is never left out: when the organization does
+not allow it, the sign-in fails.
+
+To allow a scope, a full administrator opens the portal: Applications →
+Provided by LumoAuth → LumoAuth CLI (first-party) → Configuration →
+Allowed scopes. Then run 'lumo login' again.`,
 	RunE: runLogin,
 }
 
@@ -146,7 +154,7 @@ var whoamiCmd = &cobra.Command{
 					fmt.Printf("Scopes:     %s\n", strings.Join(creds.Scopes, " "))
 				}
 				if !creds.HasAdminAccess() {
-					fmt.Println("Admin API:  no — the token has no admin scope; run 'lumo login' again or use an API key")
+					fmt.Println("Admin API:  no — the token has no admin scope. 'lumo login --help' says how to allow it; or run 'lumo logout' and use an API key (LUMO_API_KEY)")
 				}
 			case "api-key":
 				fmt.Printf("Auth:       API key %s (scopes are enforced per resource by the server)\n", info["api_key"])
@@ -199,12 +207,9 @@ func runLogin(cmd *cobra.Command, args []string) error {
 	}
 	fmt.Fprintf(os.Stderr, "  Requesting scopes: %s\n", strings.Join(scopes, " "))
 
-	dev, err := client.Start(scopes)
+	dev, scopes, err := startLogin(client, scopes, len(loginScopes) > 0)
 	if err != nil {
-		if strings.Contains(err.Error(), "invalid_scope") {
-			return fmt.Errorf("start device flow: %w\n  The organization's 'lumoauth-cli' client does not allow one of the requested scopes.\n  Ask an administrator to allow it (Applications → LumoAuth CLI → Scopes), or narrow the request, e.g.\n    lumo login --org %s --scope openid,profile,email", err, orgID)
-		}
-		return fmt.Errorf("start device flow: %w", err)
+		return err
 	}
 
 	verifyURL := dev.VerificationURIComplete
@@ -294,12 +299,58 @@ func runLogin(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "  TLS verification is off for %s in this profile (remembered; other servers are unaffected).\n", baseURL)
 		}
 		if !creds.HasAdminAccess() {
-			fmt.Fprintln(os.Stderr, "  ! No admin scope was granted, so 'lumo' resource commands will be refused (403).")
-			fmt.Fprintln(os.Stderr, "    Ask an administrator to allow the 'admin' scope on the 'lumoauth-cli' client, or use an API key.")
+			fmt.Fprintln(os.Stderr, "  ! This login has no admin scope, so 'lumo' resource commands will be refused (403).")
+			fmt.Fprint(os.Stderr, allowScopeHelp(baseURL, orgID, "admin"))
 		}
 		fmt.Fprintln(os.Stderr, "  Next: lumo doctor")
 		return nil
 	}
+}
+
+// startLogin starts the device flow with the requested scopes.
+//
+// The CLI client of a new organization does not allow the blanket admin
+// scope, so the default request is refused there. The sign-in then starts
+// again without that one scope, and the person is told what is missing. It
+// never asks for anything that was not in the first request. A scope that the
+// person named with --scope is never dropped: the refusal is the answer.
+func startLogin(c *auth.Client, scopes []string, explicit bool) (*auth.DeviceAuthResponse, []string, error) {
+	dev, err := c.Start(scopes)
+	if err == nil {
+		return dev, scopes, nil
+	}
+	if !auth.IsInvalidScope(err) {
+		return nil, nil, fmt.Errorf("start device flow: %w", err)
+	}
+	if !explicit {
+		var reduced []string
+		for _, s := range scopes {
+			if s != auth.AdminScope {
+				reduced = append(reduced, s)
+			}
+		}
+		if len(reduced) > 0 && len(reduced) < len(scopes) {
+			if dev, retryErr := c.Start(reduced); retryErr == nil {
+				fmt.Fprintf(os.Stderr, "  ! %s does not allow the CLI the scope '%s' yet. Signing in without it: %s\n",
+					c.OrgID, auth.AdminScope, strings.Join(reduced, " "))
+				return dev, reduced, nil
+			}
+		}
+	}
+	return nil, nil, fmt.Errorf("start device flow: %w\n  The organization does not allow the CLI one of the requested scopes.\n%s  Or ask for less, for example: lumo login --org %s --scope openid,profile,email",
+		err, allowScopeHelp(c.BaseURL, c.OrgID, "the scope"), c.OrgID)
+}
+
+// allowScopeHelp says where a full administrator allows a scope for the CLI,
+// and what works without it.
+func allowScopeHelp(baseURL, orgID, scope string) string {
+	return fmt.Sprintf(`    To allow %s, a full administrator opens
+      %s/orgs/%s/portal/applications?tab=provided
+    then LumoAuth CLI (first-party) → Configuration → Allowed scopes, adds it and saves.
+    Then run 'lumo login --org %s' again.
+    Or use an organization API key (Developer tools → API keys in the portal): run
+    'lumo logout', then set LUMO_API_KEY. A login comes before an API key.
+`, scope, strings.TrimRight(baseURL, "/"), orgID, orgID)
 }
 
 // fetchIdentityEmail asks /me who the token belongs to. Errors are ignored:

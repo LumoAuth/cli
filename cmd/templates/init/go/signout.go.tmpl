@@ -11,18 +11,19 @@ import (
 var signOutPaths = map[string]bool{"/signout": true, "/auth/logout": true}
 
 // signOutGuard stops other sites from signing the person out (logout CSRF):
-//   - GET signs out at once only when the browser says that the request is
+//   - GET signs out at once only when the browser reports that the request is
 //     not cross-site (Sec-Fetch-Site same-origin, or none for a typed
-//     address or a bookmark). Otherwise it answers a confirmation page with
-//     a button that POSTs to the same route, and changes nothing.
+//     address or a bookmark). Otherwise it returns a confirmation page with
+//     a button that sends a POST request to the same route, and changes nothing.
+//   - HEAD always returns the confirmation page without changing state.
 //   - POST signs out only when it comes from this app: Origin is the app's
 //     own origin (or one of allowedOrigins), or, without Origin (or with
 //     Origin "null", which a page with Referrer-Policy: no-referrer sends),
 //     Sec-Fetch-Site is same-origin. The browser sets Sec-Fetch-Site; a page
-//     cannot forge it. Anything else is refused with 403.
+//     cannot forge it. Anything else receives 403.
 //
 // appURL is the app's public address (APP_URL). allowedOrigins lists other
-// trusted origins whose pages may POST a sign-out; it is empty by default.
+// trusted origins whose pages may send a POST sign-out request; it is empty by default.
 func signOutGuard(appURL string, allowedOrigins []string, next http.Handler) http.Handler {
 	allowed := map[string]bool{}
 	if u, err := url.Parse(appURL); err == nil && u.Scheme != "" && u.Host != "" {
@@ -41,11 +42,13 @@ func signOutGuard(appURL string, allowedOrigins []string, next http.Handler) htt
 		}
 		site := req.Header.Get("Sec-Fetch-Site")
 		switch req.Method {
-		case http.MethodGet, http.MethodHead:
+		case http.MethodGet:
 			if site == "same-origin" || site == "none" {
 				next.ServeHTTP(w, req)
 				return
 			}
+			confirmSignOut(w, req.URL.Path)
+		case http.MethodHead:
 			confirmSignOut(w, req.URL.Path)
 		case http.MethodPost:
 			origin := req.Header.Get("Origin")
@@ -64,8 +67,8 @@ func signOutGuard(appURL string, allowedOrigins []string, next http.Handler) htt
 	})
 }
 
-// confirmSignOut answers the confirmation page: one sentence and a button
-// that POSTs to the same route. It changes nothing.
+// confirmSignOut returns the confirmation page: one sentence and a button
+// that sends a POST request to the same route. It changes nothing.
 func confirmSignOut(w http.ResponseWriter, path string) {
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
@@ -74,8 +77,8 @@ func confirmSignOut(w http.ResponseWriter, path string) {
 	h.Set("X-Frame-Options", "DENY")
 	// Not no-referrer: then the button's POST would carry Origin "null".
 	h.Set("Referrer-Policy", "same-origin")
-	// No form-action: the sign-out answers with a redirect to LumoAuth, and
-	// Chromium applies form-action to every redirect after a form submission.
+	// No form-action: sign-out redirects to LumoAuth, and Chromium applies
+	// form-action to every redirect after a form submission.
 	h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(`<!doctype html>

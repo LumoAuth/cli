@@ -77,6 +77,22 @@ type errResponse struct {
 	ErrorDescription string `json:"error_description"`
 }
 
+// OAuthError is an error answer of the device authorization or the token
+// endpoint. Code is the OAuth error code, such as "invalid_scope".
+type OAuthError struct {
+	Code        string
+	Description string
+}
+
+func (e *OAuthError) Error() string { return e.Code + ": " + e.Description }
+
+// IsInvalidScope reports whether err is an `invalid_scope` answer: the
+// organization's CLI client does not allow one of the requested scopes.
+func IsInvalidScope(err error) bool {
+	var oauthErr *OAuthError
+	return errors.As(err, &oauthErr) && oauthErr.Code == "invalid_scope"
+}
+
 // Client wraps an HTTP client targeting a specific (baseURL, org) pair.
 type Client struct {
 	BaseURL  string
@@ -133,7 +149,7 @@ func (c *Client) Start(scopes []string) (*DeviceAuthResponse, error) {
 		var oauthErr errResponse
 		_ = json.NewDecoder(resp.Body).Decode(&oauthErr)
 		if oauthErr.Error != "" {
-			return nil, fmt.Errorf("%s: %s", oauthErr.Error, oauthErr.ErrorDescription)
+			return nil, &OAuthError{Code: oauthErr.Error, Description: oauthErr.ErrorDescription}
 		}
 		return nil, fmt.Errorf("device authorization returned %d", resp.StatusCode)
 	}

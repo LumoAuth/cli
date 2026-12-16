@@ -281,7 +281,7 @@ lumo login --org acme-corp
 What happens:
 
 1. `lumo` asks for your region: United States (`app.lumoauth.dev`) or European Union (`eu.app.lumoauth.dev`). Pass `--base-url` or set `LUMO_BASE_URL` to skip this question.
-2. `lumo` starts the OAuth device flow with `POST /orgs/{org}/api/v1/oauth/device_authorization`. It uses the first-party client `lumoauth-cli` and asks for the scopes `openid profile email admin`.
+2. `lumo` starts the OAuth device flow with `POST /orgs/{org}/api/v1/oauth/device_authorization`. It uses the first-party client `lumoauth-cli` and asks for the scopes `openid profile email admin`. When your organization does not allow `admin` for the CLI yet, `lumo` signs you in without it and prints how to allow it.
 3. `lumo` prints a user code and opens the verification page in your browser.
 4. You approve the sign-in in the portal.
 5. `lumo` saves the tokens and the granted scopes in `~/.lumoauth/credentials.yaml`, with file mode 0600.
@@ -302,7 +302,9 @@ lumo login --org acme-corp --scope openid,admin:users:read,admin:audit:read
 
 A command that needs another scope fails with `403`. The error names the missing scope and the `lumo login --scope …` command that adds it.
 
-On your first sign-in to an organization, LumoAuth creates a public OAuth client named `lumoauth-cli:<slug>`. The client allows the device code and refresh token grants. A new client allows `openid`, `profile`, `email` and a few resource scopes of earlier CLI versions, and not `admin`: an administrator adds `admin`, or only the `admin:<resource>:<read|write>` scopes that the team needs, in the portal (Applications → LumoAuth CLI → Configuration → Allowed scopes). The device flow already binds the approval to the user code, so the client does not use PKCE. A request for a scope that the client does not allow fails with `invalid_scope` and a hint.
+On your first sign-in to an organization, LumoAuth creates a public OAuth client named `lumoauth-cli:<slug>`. The client allows the device code and refresh token grants. A new client allows `openid`, `profile`, `email` and a few resource scopes of earlier CLI versions, and not `admin`: a full administrator (a user with both `settings.manage` and `users.delete`) adds `admin`, or only the `admin:<resource>:<read|write>` scopes that the team needs. In the portal, open **Applications**, **Provided by LumoAuth**, **LumoAuth CLI (first-party)**, **Configuration**, **Allowed scopes**. The device flow already binds the approval to the user code, so the client does not use PKCE.
+
+Until `admin` is allowed, `lumo login` signs you in with `openid profile email` and says what is missing. The resource commands then answer `403`. Allow the scope and run `lumo login` again, or run `lumo logout` and use an [API key](#use-an-api-key-in-ci-and-scripts). `lumo` never leaves out a scope that you name with `--scope`: a scope that the client does not allow then fails with `invalid_scope` and a hint.
 
 ### Use an API key in CI and scripts
 
@@ -491,7 +493,7 @@ lumo dev list
 lumo dev stop sandbox-pr-1234-7a3b21
 ```
 
-A sandbox is a separate organization with its own slug. Use it for branch previews, pull request environments or experiments. Each sandbox has a time to live: 24 hours by default, 7 days at most. A daily cleanup job deletes each sandbox after its time to live ends.
+A sandbox is a separate organization with its own slug. Use it for branch previews, pull request environments or experiments. Each sandbox has a time to live: 24 hours by default, 7 days (168 hours) at most. For a longer `--ttl-hours`, `lumo dev start` says that the sandbox ends after 168 hours. A daily cleanup job deletes each sandbox after its time to live ends.
 
 `lumo dev start` prints the slug of the sandbox. A new sandbox holds an administrator role, a signing key, a Starter App client and one API key that can administer it. It holds no user who can sign in, and your own login or API key does not reach into it. `lumo dev start` saves the sandbox's API key as a profile that is named after the sandbox, so every command works when you pass `--org <sandbox-slug>` (for example `lumo --org <sandbox-slug> users create --email dev@example.com`). With `-o json` the command prints the server's answer, which contains the key once in `data.api_key`. To delete a sandbox early, run `lumo dev stop`, which also removes the saved key. Only its owner, the user who created it, can delete it.
 
@@ -526,27 +528,28 @@ lumo init --framework fastapi
 lumo init --framework go
 ```
 
-`lumo init` creates a small project that already works with your organization. Its `.env` file has the organization slug and the base URL from your current credentials. With `--client-id`, it also has the OAuth client ID.
+`lumo init` creates a small project that already works with your organization. Its `.env` file has the organization slug and the base URL that the other commands use (see [Configuration precedence](#configuration-precedence)). With `--client-id`, it also has the OAuth client ID.
 
 | Framework | What you get |
 |---|---|
-| `next` | Next.js 14 (App Router) and `@lumoauth/nextjs`, with `<SignIn />` and `<UserButton />` in place |
+| `next` | Next.js 16 (App Router) and `@lumoauth/nextjs`, with `<SignIn />` and `<UserButton />` in place |
 | `express` | Express and the `@lumoauth/express` middleware, with a session cookie and a `requireAuth` example |
 | `fastapi` | FastAPI and the `lumoauth.fastapi` router, with a `get_current_user` dependency |
-| `go` | Go (chi) and the `lumo-auth-go` middleware, with routes that need a session cookie |
+| `go` | Go (chi) and the `lumo-auth-go` middleware, with an encrypted session cookie and a `RequireAuth` example |
 
 The project installs the SDK from its public registry: npm, PyPI or the Go proxy. To work on the SDK itself, pass `--sdk-path` or set `LUMO_SDK_PATH`. Point it at a LumoAuth source checkout, the folder that holds `sdk-js`, `sdk-python` and `sdk-go`. The project then installs the SDK from those local sources.
 
 `lumo init` does not change existing files unless you pass `--force`.
 
-Two settings on the OAuth client, also on the Starter App:
+The Starter App of your organization already allows the redirect URI of every starter, `http://localhost:3000/auth/callback`. Register one more address on it: `http://localhost:3000/` as a post-logout redirect URI, so that **Sign out** comes back to the app after it ends the LumoAuth session. The README of each starter shows where.
 
-- Express, FastAPI and Go: register `http://localhost:3000/` (the `APP_URL` of `.env` followed by `/`) as a post-logout redirect URI. **Sign out** ends the LumoAuth session too, and with the registered address it comes back to the app.
-- Go: set the access token format to **Opaque tokens**. `lumo-auth-go` keeps the tokens in a session cookie of at most 4,096 characters, which a JWT access token overflows.
+Another site cannot sign a person out of the Express, FastAPI and Go starters: a link there leads to a page that asks first, and a form there gets `403`.
 
-The README of each starter shows where to set them in the portal.
+Settings for production, in `.env`:
 
-The sign-out routes of the Express, FastAPI and Go starters (`/auth/logout`, and `/signout` in FastAPI and Go) refuse to be triggered by another site. A GET from the app's own pages or a typed address signs out at once; a GET from another site, or one without a `Sec-Fetch-Site` header, shows a page with a **Sign out** button; a POST must come from the app's own origin (`APP_URL`) or 403 is the answer. `SIGNOUT_ALLOWED_ORIGINS` in `.env` lists other trusted origins whose pages may POST a sign-out (empty by default).
+- `APP_URL` is the public address of the app. The session cookie is limited to HTTPS unless the address is `http://localhost`.
+- `TRUST_PROXY` (Express) names the proxy that ends HTTPS in front of the app: its address, or the number of proxies. With FastAPI, pass `--forwarded-allow-ips` to Uvicorn.
+- `SIGNOUT_ALLOWED_ORIGINS` (Go) lists other trusted origins whose pages may POST a sign-out. It is empty by default.
 
 ### Organization
 
