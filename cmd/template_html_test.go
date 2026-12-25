@@ -247,7 +247,7 @@ for user in (User("u1", os.environ["HOSTILE"]), User(os.environ["HOSTILE"])):
 	})
 	cmd := exec.Command(python, "check.py")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), append([]string{"HOSTILE=" + hostileEmail, "APP_URL=", "SESSION_SECRET=s", "LUMO_BASE_URL=https://lumo.example", "LUMO_ORG_ID=acme", "LUMO_CLIENT_ID=c"}, env...)...)
+	cmd.Env = append(os.Environ(), append([]string{"HOSTILE=" + hostileEmail, "APP_URL=", "SESSION_SECRET=s", "LUMOAUTH_URL=https://lumo.example", "LUMOAUTH_ORG_ID=acme", "LUMOAUTH_CLIENT_ID=c"}, env...)...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("main.py: %v\n%s", err, out)

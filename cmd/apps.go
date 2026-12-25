@@ -227,13 +227,21 @@ var appsUpdateCmd = &cobra.Command{
 var appsDeleteCmd = &cobra.Command{
 	Use:   "delete <client-id>",
 	Short: "Delete an application",
-	Args:  cobra.ExactArgs(1),
+	Long: `Delete an application (OAuth client). Sign-ins through it stop working, and its tokens are revoked.
+
+The command asks for confirmation on a terminal and needs --yes in a script.`,
+	Example: `  lumo apps delete "$(lumo apps list -o json | jq -r '.data[] | select(.name == "Old app") | .clientId')"`,
+	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient()
 		if err != nil {
 			return err
 		}
 		p := getPrinter()
+		ok, err := confirmDelete(cmd, c, "application", args[0], fmt.Sprintf("/clients/%s", args[0]), "name", "clientName", "client_name")
+		if err != nil || !ok {
+			return err
+		}
 		resp, err := c.Delete(fmt.Sprintf("/clients/%s", args[0]))
 		if err != nil {
 			return err
@@ -267,6 +275,7 @@ var appsRotateSecretCmd = &cobra.Command{
 }
 
 func init() {
+	addYesFlag(appsDeleteCmd, "Delete the application")
 	appsListCmd.Flags().String("search", "", "Search by name")
 	appsListCmd.Flags().Int("page", 1, "Page number")
 	appsListCmd.Flags().Int("limit", 25, "Results per page")

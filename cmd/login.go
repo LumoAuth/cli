@@ -52,7 +52,7 @@ Log in to a second org under a separate name with --profile:
   lumo login --profile clientb --org clientb-corp
 
 and switch between them with 'lumo profile use <name>' (or per-command
-via --profile / LUMO_PROFILE).
+via --profile / LUMOAUTH_PROFILE).
 
 Scopes: the token never carries more than you ask for. By default that is
 openid profile email + the blanket 'admin' scope, which is what every
@@ -66,7 +66,7 @@ the CLI's OAuth client ('lumoauth-cli') the first time you sign in to an
 organization, and that client does not allow 'admin' until an administrator
 adds it. Until then, 'lumo login' without --scope signs you in without
 'admin' and says so. The resource commands then answer 403 until the scope
-is allowed, or until you run 'lumo logout' and set LUMO_API_KEY. A scope
+is allowed, or until you run 'lumo logout' and set LUMOAUTH_API_KEY. A scope
 that you name with --scope is never left out: when the organization does
 not allow it, the sign-in fails.
 
@@ -154,14 +154,14 @@ var whoamiCmd = &cobra.Command{
 					fmt.Printf("Scopes:     %s\n", strings.Join(creds.Scopes, " "))
 				}
 				if !creds.HasAdminAccess() {
-					fmt.Println("Admin API:  no — the token has no admin scope. 'lumo login --help' says how to allow it; or run 'lumo logout' and use an API key (LUMO_API_KEY)")
+					fmt.Println("Admin API:  no — the token has no admin scope. 'lumo login --help' says how to allow it; or run 'lumo logout' and use an API key (LUMOAUTH_API_KEY)")
 				}
 			case "api-key":
 				fmt.Printf("Auth:       API key %s (scopes are enforced per resource by the server)\n", info["api_key"])
 			case "expired":
 				fmt.Printf("Auth:       login expired at %s — run 'lumo login'\n", info["expires_at"])
 			default:
-				fmt.Println("Auth:       none — run 'lumo login' or set LUMO_API_KEY")
+				fmt.Println("Auth:       none — run 'lumo login' or set LUMOAUTH_API_KEY")
 			}
 		}
 		if info["auth"] == "expired" || info["auth"] == "none" {
@@ -182,7 +182,7 @@ func maskSecret(v string) string {
 func runLogin(cmd *cobra.Command, args []string) error {
 	// Resolve the deployment URL. Mirrors the mobile app's region selector
 	// (US / EU / Custom) when the user hasn't pinned a URL via --base-url,
-	// LUMO_BASE_URL, or ~/.lumoauth/config.yaml. Custom covers any other
+	// LUMOAUTH_URL, or ~/.lumoauth/config.yaml. Custom covers any other
 	// server URL, such as a local development server.
 	baseURL, err := resolveLoginBaseURL()
 	if err != nil {
@@ -270,7 +270,7 @@ func runLogin(cmd *cobra.Command, args []string) error {
 		}
 
 		// Success — persist tokens into the active profile (selectable via
-		// --profile / LUMO_PROFILE) and make it the current profile so the
+		// --profile / LUMOAUTH_PROFILE) and make it the current profile so the
 		// org just logged in to is what subsequent commands target.
 		profile := config.ActiveProfileName()
 		if err := config.ValidateProfileName(profile); err != nil {
@@ -349,7 +349,7 @@ func allowScopeHelp(baseURL, orgID, scope string) string {
     then LumoAuth CLI (first-party) → Configuration → Allowed scopes, adds it and saves.
     Then run 'lumo login --org %s' again.
     Or use an organization API key (Developer tools → API keys in the portal): run
-    'lumo logout', then set LUMO_API_KEY. A login comes before an API key.
+    'lumo logout', then set LUMOAUTH_API_KEY. A login comes before an API key.
 `, scope, strings.TrimRight(baseURL, "/"), orgID, orgID)
 }
 
@@ -394,7 +394,7 @@ func promptString(prompt string) string {
 //
 // Precedence (highest first):
 //  1. --base-url flag
-//  2. LUMO_BASE_URL env var
+//  2. LUMOAUTH_URL env var
 //  3. base_url in ~/.lumoauth/config.yaml
 //  4. Interactive region selector (US / EU / Custom)
 //
@@ -405,7 +405,7 @@ func resolveLoginBaseURL() (string, error) {
 	if loginBaseURL != "" {
 		return strings.TrimSuffix(loginBaseURL, "/"), nil
 	}
-	if v := strings.TrimSpace(os.Getenv("LUMO_BASE_URL")); v != "" {
+	if v := strings.TrimSpace(config.Env(config.EnvURL)); v != "" {
 		return strings.TrimSuffix(v, "/"), nil
 	}
 	if cfg, _ := config.LoadFromFile(); cfg != nil && strings.TrimSpace(cfg.BaseURL) != "" {

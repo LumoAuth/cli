@@ -74,6 +74,12 @@ type APIError struct {
 	Feature string
 	Limit   string
 	Upgrade map[string]string
+	// State is the `status` member of an error answer when it is a word:
+	// the state of the object that the request named (for example the
+	// status of a request that no longer waits, with 410 request_not_pending).
+	// The generic envelope carries the HTTP status there as a number, which
+	// is not kept.
+	State string
 	// TypedPath is true when the person typed the request path ('lumo api'),
 	// so that a 404 hint can explain how the CLI resolves paths.
 	TypedPath bool
@@ -134,6 +140,25 @@ func (e *APIError) detailStrings(keys ...string) []string {
 	return nil
 }
 
+// adminScopeCovers reports whether the 'admin' scope of a login token
+// satisfies a route that asks for one of the scopes in required. The server
+// reads 'admin' as each admin:<resource>:<action> scope except
+// admin:clients:register, and as authz:read, abac:read, abac:write and
+// mcp:read. Every other scope, for example jit:approve, must be in the token
+// by its own name.
+func adminScopeCovers(required []string) bool {
+	for _, scope := range required {
+		switch {
+		case scope == "admin:clients:register":
+		case strings.HasPrefix(scope, "admin:"):
+			return true
+		case scope == "authz:read", scope == "abac:read", scope == "abac:write", scope == "mcp:read":
+			return true
+		}
+	}
+	return false
+}
+
 // Hint returns a one-or-two-line, actionable next step for this error, or
 // "" when there is nothing useful to add.
 func (e *APIError) Hint() string {
@@ -158,11 +183,11 @@ func (e *APIError) Hint() string {
 	case 401:
 		switch e.Auth {
 		case AuthAPIKey:
-			return "The API key was rejected. Check LUMO_API_KEY / --api-key, that it belongs to organization '" + orDefault(e.OrgID, "<org>") + "', and that it has not been revoked. Create a new one at " + portalKeys
+			return "The API key was rejected. Check LUMOAUTH_API_KEY / --api-key, that it belongs to organization '" + orDefault(e.OrgID, "<org>") + "', and that it has not been revoked. Create a new one at " + portalKeys
 		case AuthToken:
 			return "Your login has expired or was revoked. Run 'lumo login' again."
 		default:
-			return "Not authenticated. Run 'lumo login' for interactive use, or set LUMO_API_KEY for scripts."
+			return "Not authenticated. Run 'lumo login' for interactive use, or set LUMOAUTH_API_KEY for scripts."
 		}
 	case 403:
 		if req := e.RequiredScopes(); len(req) > 0 {
@@ -175,7 +200,14 @@ func (e *APIError) Hint() string {
 			case AuthAPIKey:
 				return fmt.Sprintf("This API key lacks the scope(s) %s (it has: %s). Create a key with those scopes at %s — read scopes never authorise writes.", strings.Join(req, ", "), g, portalKeys)
 			case AuthToken:
-				return fmt.Sprintf("Your login token lacks the scope(s) %s (it has: %s). Re-authenticate with 'lumo login --scope %s' (or the blanket 'admin' scope). If the server refuses the scope, a full administrator must allow it in the portal: Applications → Provided by LumoAuth → LumoAuth CLI (first-party) → Configuration → Allowed scopes.", strings.Join(req, ", "), g, strings.Join(req, ","))
+				// The 'admin' scope stands for the admin:* scopes and a few
+				// read scopes. It never stands for a scope such as
+				// jit:approve, so the hint names it only where it helps.
+				alternative := ""
+				if adminScopeCovers(req) {
+					alternative = " (or the blanket 'admin' scope)"
+				}
+				return fmt.Sprintf("Your login token lacks the scope(s) %s (it has: %s). Re-authenticate with 'lumo login --scope %s'%s. If the server refuses the scope, a full administrator must allow it in the portal: Applications → Provided by LumoAuth → LumoAuth CLI (first-party) → Configuration → Allowed scopes.", strings.Join(req, ", "), g, strings.Join(req, ","), alternative)
 			}
 			return "Missing scope(s): " + strings.Join(req, ", ")
 		}
@@ -408,7 +440,7 @@ func (c *Client) AuthorizationHeader() (name, value string, err error) {
 	case AuthAPIKey:
 		return "X-API-Key", c.cfg.APIKey, nil
 	}
-	return "", "", fmt.Errorf("not authenticated; run 'lumo login' or set LUMO_API_KEY")
+	return "", "", fmt.Errorf("not authenticated; run 'lumo login' or set LUMOAUTH_API_KEY")
 }
 
 // AdminURL builds the full URL for an Admin API endpoint.
@@ -610,6 +642,7 @@ func (c *Client) apiError(status int, method, fullURL string, body []byte) *APIE
 		Feature string            `json:"feature"`
 		Limit   string            `json:"limit"`
 		Upgrade map[string]string `json:"upgrade"`
+		Status  json.RawMessage   `json:"status"`
 	}
 	if err := json.Unmarshal(body, &probe); err != nil {
 		apiErr.Message = strings.TrimSpace(string(body))
@@ -631,5 +664,6 @@ func (c *Client) apiError(status int, method, fullURL string, body []byte) *APIE
 	apiErr.Feature = probe.Feature
 	apiErr.Limit = probe.Limit
 	apiErr.Upgrade = probe.Upgrade
+	_ = json.Unmarshal(probe.Status, &apiErr.State) // a number leaves it empty
 	return apiErr
 }

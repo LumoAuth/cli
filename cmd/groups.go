@@ -173,7 +173,11 @@ var groupsUpdateCmd = &cobra.Command{
 var groupsDeleteCmd = &cobra.Command{
 	Use:   "delete <group-id>",
 	Short: "Delete a group",
-	Args:  cobra.ExactArgs(1),
+	Long: `Delete a group. Its members lose the roles that the group gave them.
+
+The command asks for confirmation on a terminal and needs --yes in a script.`,
+	Example: `  lumo groups delete "$(lumo groups list -o json | jq -r '.data[] | select(.name == "Old team") | .id')"`,
+	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient()
 		if err != nil {
@@ -181,6 +185,10 @@ var groupsDeleteCmd = &cobra.Command{
 		}
 		p := getPrinter()
 
+		ok, err := confirmDelete(cmd, c, "group", args[0], fmt.Sprintf("/groups/%s", args[0]), "name", "slug")
+		if err != nil || !ok {
+			return err
+		}
 		resp, err := c.Delete(fmt.Sprintf("/groups/%s", args[0]))
 		if err != nil {
 			return err
@@ -468,6 +476,7 @@ func resolveRoleID(getRole func(slug string) (json.RawMessage, error), ref strin
 }
 
 func init() {
+	addYesFlag(groupsDeleteCmd, "Delete the group")
 	groupsListCmd.Flags().String("search", "", "Search by name")
 	groupsListCmd.Flags().Int("page", 1, "Page number")
 	groupsListCmd.Flags().Int("limit", 25, "Results per page")

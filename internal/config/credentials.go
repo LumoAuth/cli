@@ -28,10 +28,6 @@ const CredentialsBackupFile = "credentials.yaml.bak"
 // migrated into, and the fallback when nothing selects a profile.
 const DefaultProfile = "default"
 
-// EnvProfile selects the active profile, overriding current_profile in the
-// credentials file. The --profile flag overrides this in turn.
-const EnvProfile = "LUMO_PROFILE"
-
 // storeVersion is the on-disk schema version of the multi-profile layout.
 const storeVersion = 2
 
@@ -213,12 +209,12 @@ func SaveStore(s *CredentialsStore) error {
 }
 
 // activeProfileName resolves which profile is in effect for the given store.
-// Precedence: --profile flag > LUMO_PROFILE env > current_profile > "default".
+// Precedence: --profile flag > LUMOAUTH_PROFILE env > current_profile > "default".
 func activeProfileName(s *CredentialsStore) string {
 	if profileOverride != "" {
 		return profileOverride
 	}
-	if v := os.Getenv(EnvProfile); v != "" {
+	if v := Env(EnvProfile); v != "" {
 		return v
 	}
 	if s != nil && s.CurrentProfile != "" {

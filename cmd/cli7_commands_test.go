@@ -185,7 +185,7 @@ func TestMcpServersCommands(t *testing.T) {
 	}
 	expectOneRequest(t, reqs, "GET", adminBase+"/mcp/servers/mcp_1")
 
-	_, reqs, err = runAgainstFakeServer(t, 200, `{"message":"deleted"}`, "mcp", "servers", "delete", "mcp_1", "-o", "json")
+	_, reqs, err = runAgainstFakeServer(t, 200, `{"message":"deleted"}`, "mcp", "servers", "delete", "mcp_1", "--yes", "-o", "json")
 	if err != nil {
 		t.Fatal(err)
 	}

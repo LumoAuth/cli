@@ -58,7 +58,7 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 	add(doctorCheck{Name: "profile", Status: "ok", Detail: fmt.Sprintf("%s (%s)", profile, config.CredentialsPath())})
 	if cfg.OrgID == "" {
 		add(doctorCheck{Name: "organization", Status: "fail", Detail: "no organization selected",
-			Hint: "Run 'lumo login --org <slug>' or pass --org / set LUMO_ORG"})
+			Hint: "Run 'lumo login --org <slug>' or pass --org / set LUMOAUTH_ORG_ID"})
 		return finishDoctor(p, checks)
 	}
 	add(doctorCheck{Name: "organization", Status: "ok", Detail: cfg.OrgID})
@@ -90,7 +90,7 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 	case client.AuthAPIKey:
 		add(doctorCheck{Name: "credential", Status: "ok", Detail: "API key " + maskSecret(cfg.APIKey) + " (scopes enforced per resource)"})
 	default:
-		hint := "Run 'lumo login --org " + cfg.OrgID + "', or set LUMO_API_KEY"
+		hint := "Run 'lumo login --org " + cfg.OrgID + "', or set LUMOAUTH_API_KEY"
 		detail := "none"
 		if creds.HasToken() && creds.IsExpired() {
 			detail = "login token expired and could not be refreshed"
@@ -105,7 +105,7 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 	disc, err := c.Request("GET", "/orgs/"+cfg.OrgID+"/api/v1/.well-known/openid-configuration", nil, nil)
 	if err != nil {
 		var apiErr *client.APIError
-		hint := "Check --base-url / LUMO_BASE_URL and that the server is up"
+		hint := "Check --base-url / LUMOAUTH_URL and that the server is up"
 		detail := err.Error()
 		if errors.As(err, &apiErr) && apiErr.StatusCode == 404 {
 			hint = "Organization slug not found on this server; check --org"

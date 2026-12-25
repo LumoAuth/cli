@@ -132,13 +132,21 @@ func defaultProviderDisplayName(provider string) string {
 var socialDeleteCmd = &cobra.Command{
 	Use:   "delete <provider-id>",
 	Short: "Delete a social provider",
-	Args:  cobra.ExactArgs(1),
+	Long: `Delete a social provider. People can no longer sign in through it.
+
+The command asks for confirmation on a terminal and needs --yes in a script.`,
+	Example: `  lumo social delete "$(lumo social list -o json | jq -r '.data[] | select(.provider == "github") | .id')"`,
+	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient()
 		if err != nil {
 			return err
 		}
 		p := getPrinter()
+		ok, err := confirmDelete(cmd, c, "social provider", args[0], fmt.Sprintf("/social-providers/%s", args[0]), "name", "provider", "displayName")
+		if err != nil || !ok {
+			return err
+		}
 		resp, err := c.Delete(fmt.Sprintf("/social-providers/%s", args[0]))
 		if err != nil {
 			return err
@@ -153,6 +161,7 @@ var socialDeleteCmd = &cobra.Command{
 }
 
 func init() {
+	addYesFlag(socialDeleteCmd, "Delete the social provider")
 	socialCreateCmd.Flags().String("provider", "", "Provider type: google, github, etc. (required)")
 	socialCreateCmd.Flags().String("client-id", "", "OAuth client ID (required)")
 	socialCreateCmd.Flags().String("client-secret", "", "OAuth client secret (required)")

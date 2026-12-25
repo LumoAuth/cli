@@ -20,6 +20,10 @@ Paths are resolved the way you would expect:
   /api/v1/authz/check         → as given                            (global API)
   --raw /anything             → <base-url>/anything
 
+A DELETE request deletes what the path names. On a terminal the command
+asks before it sends one; in a script it needs --yes, as the delete commands
+of the CLI do.
+
 The response is printed as returned (JSON), or rendered as a table in a terminal.
 A body that is not JSON, such as a CSV export, is printed unchanged in every
 output format. Use -o json in scripts; the exit code follows the HTTP status
@@ -30,7 +34,7 @@ Examples:
   lumo api POST /roles --data '{"name":"Editor"}'
   lumo api PATCH /organization --data '{"settings":{"allow_root_admin_login":false}}'
   lumo api GET /orgs/acme-corp/api/v1/.well-known/openid-configuration
-  lumo api DELETE /users/01JF3K…`,
+  lumo api DELETE /users/01JF3K… --yes`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient()
@@ -64,6 +68,21 @@ Examples:
 		}
 
 		raw, _ := cmd.Flags().GetBool("raw")
+		// The same rule as the delete commands: a question on a terminal,
+		// --yes in a script. Asked after the arguments were checked and
+		// before anything is sent.
+		if method == "DELETE" {
+			where := "organization " + c.Config().OrgID
+			if raw || c.Config().OrgID == "" {
+				where = c.Config().BaseURL
+			}
+			ok, err := confirmAction(cmd,
+				fmt.Sprintf("Send DELETE %s (%s)? This deletes what the path names.", path, where),
+				fmt.Sprintf("refusing to send DELETE %s", path))
+			if err != nil || !ok {
+				return err
+			}
+		}
 		var resp json.RawMessage
 		if raw {
 			if len(query) > 0 {
@@ -91,5 +110,6 @@ func init() {
 	apiCmd.Flags().StringP("data", "d", "", "JSON request body")
 	apiCmd.Flags().StringArrayP("query", "Q", nil, "Query parameter key=value (repeatable)")
 	apiCmd.Flags().Bool("raw", false, "Treat PATH as relative to the base URL, not the Admin API")
+	addYesFlag(apiCmd, "Send a DELETE request")
 	rootCmd.AddCommand(apiCmd)
 }

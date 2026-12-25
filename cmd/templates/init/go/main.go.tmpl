@@ -18,7 +18,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/joho/godotenv"
-	lumoauth "github.com/lumoauth/lumo-auth-go"
+	lumoauth "github.com/lumoauth/lumo-auth-go/v2"
 )
 
 func main() {
@@ -43,10 +43,10 @@ func main() {
 	}
 
 	auth, err := lumoauth.NewWebAuth(lumoauth.WebConfig{
-		BaseURL:              firstEnv("LUMO_BASE_URL", "LUMOAUTH_URL"),
-		Organization:         firstEnv("LUMO_ORG_ID", "LUMOAUTH_ORG_ID"),
-		ClientID:             firstEnv("LUMO_CLIENT_ID", "LUMOAUTH_CLIENT_ID"),
-		ClientSecret:         firstEnv("LUMO_CLIENT_SECRET", "LUMOAUTH_CLIENT_SECRET"),
+		BaseURL:              os.Getenv("LUMOAUTH_URL"),
+		Organization:         os.Getenv("LUMOAUTH_ORG_ID"),
+		ClientID:             os.Getenv("LUMOAUTH_CLIENT_ID"),
+		ClientSecret:         os.Getenv("LUMOAUTH_CLIENT_SECRET"),
 		SessionSecret:        os.Getenv("SESSION_SECRET"),
 		CallbackPath:         "/auth/callback",
 		PostLogoutRedirect:   appURL + "/",
@@ -106,15 +106,6 @@ func main() {
 
 	log.Printf("listening on %s", appURL)
 	log.Fatal(http.ListenAndServe(":"+port, handler))
-}
-
-func firstEnv(keys ...string) string {
-	for _, key := range keys {
-		if value := os.Getenv(key); value != "" {
-			return value
-		}
-	}
-	return ""
 }
 
 func parseOrigins(raw string) []string {

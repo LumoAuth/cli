@@ -3,7 +3,7 @@
 import { SignIn, UserButton, useAuth } from "@lumoauth/nextjs";
 
 // The sign-up page of the organization, hosted by LumoAuth.
-const signUpUrl = `${process.env.NEXT_PUBLIC_LUMOAUTH_DOMAIN}/orgs/${process.env.NEXT_PUBLIC_LUMOAUTH_ORG_ID}/register`;
+const signUpUrl = `${process.env.NEXT_PUBLIC_LUMOAUTH_URL}/orgs/${process.env.NEXT_PUBLIC_LUMOAUTH_ORG_ID}/register`;
 
 export default function Home() {
   const { isLoaded, isSignedIn, user } = useAuth();

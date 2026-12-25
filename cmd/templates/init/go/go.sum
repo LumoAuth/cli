@@ -8,5 +8,5 @@ github.com/gorilla/sessions v1.2.2 h1:lqzMYz6bOfvn2WriPUjNByzeXIlVzURcPmgMczkmTj
 github.com/gorilla/sessions v1.2.2/go.mod h1:ePLdVu+jbEgHH+KWw8I1z2wqd0BAdAQh/8LRvBeoNcQ=
 github.com/joho/godotenv v1.5.1 h1:7eLL/+HRGLY0ldzfGMeQkb7vMd0as4CfYvUVzLqw0N0=
 github.com/joho/godotenv v1.5.1/go.mod h1:f4LDr5Voq0i2e/R5DDNOoa2zzDfwtkZa6DnEwAbqwq4=
-github.com/lumoauth/lumo-auth-go v1.8.0 h1:q3MSL6THwvq9fBNtXVd2hgiVJu1KChK8+aH/b/R7t3s=
-github.com/lumoauth/lumo-auth-go v1.8.0/go.mod h1:nvvlwaEfomryj5jikdORVAyReyin9h8uB8dqimOluoI=
+github.com/lumoauth/lumo-auth-go/v2 v2.0.0 h1:Zo4PqsRRPSNnMbA67HDz04qKXq+nb6tSI7+XvUH3maU=
+github.com/lumoauth/lumo-auth-go/v2 v2.0.0/go.mod h1:nQamI1ZkREDXS3KhHBBCJsErynueEY7lMctyiSpuHs0=

@@ -34,12 +34,12 @@ app.add_middleware(
 # Mounts /auth/login, /auth/callback, /auth/logout under the prefix.
 app.include_router(
     lumo_auth_router(
-        base_url=os.environ["LUMO_BASE_URL"],
-        organization=os.environ["LUMO_ORG_ID"],
-        client_id=os.environ["LUMO_CLIENT_ID"],
-        # Leave LUMO_CLIENT_SECRET empty for a public (PKCE-only) client such
+        base_url=os.environ["LUMOAUTH_URL"],
+        organization=os.environ["LUMOAUTH_ORG_ID"],
+        client_id=os.environ["LUMOAUTH_CLIENT_ID"],
+        # Leave LUMOAUTH_CLIENT_SECRET empty for a public (PKCE-only) client such
         # as the Starter App.
-        client_secret=os.environ.get("LUMO_CLIENT_SECRET") or None,
+        client_secret=os.environ.get("LUMOAUTH_CLIENT_SECRET") or None,
         callback_path="/auth/callback",
         # Register this address as a post-logout redirect URI on the client.
         post_logout_redirect=f"{APP_URL}/",

@@ -251,7 +251,11 @@ func skippedPermissions(requested []string, resp []byte) []string {
 var rolesDeleteCmd = &cobra.Command{
 	Use:   "delete <role-id>",
 	Short: "Delete a role",
-	Args:  cobra.ExactArgs(1),
+	Long: `Delete a role. Every user and group loses it.
+
+The command asks for confirmation on a terminal and needs --yes in a script.`,
+	Example: `  lumo roles delete "$(lumo roles list -o json | jq -r '.data[] | select(.name == "Old role") | .id')"`,
+	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient()
 		if err != nil {
@@ -259,6 +263,10 @@ var rolesDeleteCmd = &cobra.Command{
 		}
 		p := getPrinter()
 
+		ok, err := confirmDelete(cmd, c, "role", args[0], fmt.Sprintf("/roles/%s", args[0]), "name", "slug")
+		if err != nil || !ok {
+			return err
+		}
 		resp, err := c.Delete(fmt.Sprintf("/roles/%s", args[0]))
 		if err != nil {
 			return err
@@ -274,6 +282,7 @@ var rolesDeleteCmd = &cobra.Command{
 }
 
 func init() {
+	addYesFlag(rolesDeleteCmd, "Delete the role")
 	rolesListCmd.Flags().Int("page", 1, "Page number")
 	rolesListCmd.Flags().Int("limit", 25, "Results per page")
 

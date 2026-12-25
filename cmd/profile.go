@@ -20,7 +20,7 @@ import (
 //     acme:    {org_id: acme-corp,  base_url: https://app.lumoauth.dev,    access_token: ...}
 //     clientb: {org_id: clientb,    base_url: https://eu.app.lumoauth.dev, access_token: ...}
 //
-// Selection precedence: --profile flag > LUMO_PROFILE env > current_profile.
+// Selection precedence: --profile flag > LUMOAUTH_PROFILE env > current_profile.
 // The --org flag still overrides the profile's org for a single command.
 
 var profileCmd = &cobra.Command{
@@ -38,7 +38,7 @@ re-authenticating:
   lumo profile use acme            # make acme the default
   lumo users list --profile clientb   # one-off against another profile
 
-Profile selection precedence: --profile flag > LUMO_PROFILE env var >
+Profile selection precedence: --profile flag > LUMOAUTH_PROFILE env var >
 current_profile in the credentials file.`,
 }
 
@@ -130,7 +130,7 @@ credentials yet — authenticate it with:
 
 or use it with an API key (the profile supplies org_id/base_url):
 
-  LUMO_API_KEY=lmk_... lumo users list --profile <name>`,
+  LUMOAUTH_API_KEY=lmk_... lumo users list --profile <name>`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]

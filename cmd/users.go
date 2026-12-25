@@ -279,7 +279,11 @@ To set a password, use 'lumo users set-password'.`,
 var usersDeleteCmd = &cobra.Command{
 	Use:   "delete <user-id>",
 	Short: "Delete a user",
-	Args:  cobra.ExactArgs(1),
+	Long: `Delete a user with the user's sessions and sign-in methods. To keep the account and stop sign-ins, use 'lumo users block'.
+
+The command asks for confirmation on a terminal and needs --yes in a script.`,
+	Example: `  lumo users delete "$(lumo users list --search former.employee@example.com -o json | jq -r '.data[0].id')"`,
+	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient()
 		if err != nil {
@@ -287,6 +291,10 @@ var usersDeleteCmd = &cobra.Command{
 		}
 		p := getPrinter()
 
+		ok, err := confirmDelete(cmd, c, "user", args[0], fmt.Sprintf("/users/%s", args[0]), "email", "username", "name")
+		if err != nil || !ok {
+			return err
+		}
 		resp, err := c.Delete(fmt.Sprintf("/users/%s", args[0]))
 		if err != nil {
 			return err
@@ -566,6 +574,7 @@ func truncate(s string, max int) string {
 }
 
 func init() {
+	addYesFlag(usersDeleteCmd, "Delete the user")
 	// List flags
 	usersListCmd.Flags().String("search", "", "Search by email, name, or username")
 	usersListCmd.Flags().String("role", "", "Filter by role slug")

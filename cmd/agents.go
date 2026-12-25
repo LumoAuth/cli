@@ -2,8 +2,10 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
@@ -96,23 +98,67 @@ var agentsGetCmd = &cobra.Command{
 var agentsCreateCmd = &cobra.Command{
 	Use:   "create",
 	Short: "Create a new agent",
+	Long: `Create an agent.
+
+Without --type, the agent gets no secret at all: the command enrolls the
+agent on this machine by code, exactly as 'lumo agents enroll' does. A key
+pair is created here, a signed-in person approves a code, and the agent's
+tokens are bound to the key (DPoP). That path needs a terminal and a person.
+
+In CI, use workload identity: the job proves where it runs with the token
+of its platform, and nothing is stored. For GitHub Actions:
+
+  lumo agents create --name "release-bot" --type workload \
+    --workload-provider github \
+    --workload-identity "github:$GITHUB_REPOSITORY:$GITHUB_REF" \
+    --capabilities deployments:write
+
+Other providers: aws, gcp, k8s, azure, custom (any OIDC issuer). Pass the
+provider's settings with --workload-config key=value.
+
+A stored secret is created only when you ask for one by name:
+
+  --type api_key          an API key (shown once; set its lifetime with
+                          --key-expires-in-days)
+  --type client_secret    a client id and a client secret (shown once)
+  --type private_key_jwt  a key pair that you manage yourself; LumoAuth
+                          stores the public key
+
+An API key or a client secret works from any machine that holds a copy.
+Prefer the default or workload identity where they fit.`,
+	Example: `  lumo agents create --name "invoice-bot" --capabilities invoices:read
+  lumo agents create --name "nightly-report" --type api_key --key-expires-in-days 90 --capabilities reports:read`,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		name, _ := cmd.Flags().GetString("name")
+		if name == "" {
+			return fmt.Errorf("--name is required")
+		}
+		identityType, _ := cmd.Flags().GetString("type")
+		if identityType == "" {
+			// The default creates no stored secret.
+			for _, flag := range []string{flagKeyExpiresInDays, flagKeyExpiresAt, flagKeyNeverExpires} {
+				if cmd.Flags().Changed(flag) {
+					return fmt.Errorf("--%s sets the lifetime of an API key: pass --type api_key with it", flag)
+				}
+			}
+			if !isInteractive() {
+				return errors.New(agentsCreateNoTypeMessage(name))
+			}
+			fmt.Fprintln(os.Stderr, "No --type: enrolling the agent on this machine by code, with no stored secret (same as 'lumo agents enroll').")
+			return runAgentsEnroll(cmd)
+		}
+
 		c, err := getClient()
 		if err != nil {
 			return err
 		}
 		p := getPrinter()
 
-		name, _ := cmd.Flags().GetString("name")
-		if name == "" {
-			return fmt.Errorf("--name is required")
-		}
-
-		body := map[string]interface{}{"name": name}
-		if v, _ := cmd.Flags().GetString("type"); v != "" {
-			// The admin API reads `identityType`; `type` was silently ignored,
-			// so every agent came out as an API key agent.
-			body["identityType"] = v
+		// The admin API reads `identityType`; `type` was silently ignored,
+		// so every agent came out as an API key agent.
+		body := map[string]interface{}{"name": name, "identityType": identityType}
+		if err := addWorkloadBinding(cmd, identityType, body); err != nil {
+			return err
 		}
 		if err := addKeyLifetime(cmd, body); err != nil {
 			return err
@@ -183,13 +229,21 @@ var agentsUpdateCmd = &cobra.Command{
 var agentsDeleteCmd = &cobra.Command{
 	Use:   "delete <agent-id>",
 	Short: "Delete an agent",
-	Args:  cobra.ExactArgs(1),
+	Long: `Delete an agent. Its credentials, tokens and grants stop working at once, and the agent cannot be restored. To stop an agent and keep it, use 'lumo agents suspend'.
+
+The command asks for confirmation on a terminal and needs --yes in a script.`,
+	Example: `  lumo agents delete "$(lumo agents list --search "retired-bot" -o json | jq -r '.data[0].agentId')"`,
+	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient()
 		if err != nil {
 			return err
 		}
 		p := getPrinter()
+		ok, err := confirmDelete(cmd, c, "agent", args[0], fmt.Sprintf("/agents/%s", args[0]), "name")
+		if err != nil || !ok {
+			return err
+		}
 		resp, err := c.Delete(fmt.Sprintf("/agents/%s", args[0]))
 		if err != nil {
 			return err
@@ -433,10 +487,19 @@ func parseKeyExpiry(raw string) (time.Time, error) {
 }
 
 func init() {
+	addYesFlag(agentsDeleteCmd, "Delete the agent")
 	agentsListCmd.Flags().String("search", "", "Search by name")
 
 	agentsCreateCmd.Flags().String("name", "", "Agent name (required)")
-	agentsCreateCmd.Flags().String("type", "", "Identity type: api_key (default), client_secret, workload, aauth, private_key_jwt or custom")
+	agentsCreateCmd.Flags().String("type", "", "Identity type: workload, private_key_jwt, aauth, custom, api_key or client_secret. Without it the agent is enrolled on this machine by code, with no stored secret")
+	agentsCreateCmd.Flags().String("workload-provider", "", "With --type workload: github, aws, gcp, k8s, azure or custom")
+	agentsCreateCmd.Flags().String("workload-identity", "", "With --type workload: the identity that the platform's token must carry, for example github:<owner>/<repo>:refs/heads/main")
+	agentsCreateCmd.Flags().StringToString("workload-config", nil, "With --type workload: settings of the provider as key=value (repeatable)")
+	agentsCreateCmd.Flags().String("host-label", "", "Without --type: label of this machine on the approval page")
+	agentsCreateCmd.Flags().Bool("delegation", false, "Without --type: ask that the agent may act for users (same as --act-on-behalf)")
+	agentsCreateCmd.Flags().String("agent-profile", "", "Without --type: name under which the enrollment is stored (default: LUMOAUTH_AGENT_PROFILE, else \"default\")")
+	agentsCreateCmd.Flags().Bool("replace", false, "Without --type: replace the enrollment that is stored under this name")
+	agentsCreateCmd.Flags().Bool("no-browser", false, "Without --type: do not open the approval link in a browser")
 	agentsCreateCmd.Flags().String("description", "", "Agent description")
 	agentsCreateCmd.Flags().StringSlice("capabilities", nil, "Agent capabilities")
 	agentsCreateCmd.Flags().Bool("act-on-behalf", false, "Allow acting on behalf of users")
@@ -459,4 +522,41 @@ func init() {
 		agentsRotateCredsCmd, agentsTokenCmd,
 	)
 	rootCmd.AddCommand(agentsCmd)
+}
+
+// agentsCreateNoTypeMessage is the answer to `agents create` without --type
+// where no person can approve a code (a script, a CI job).
+func agentsCreateNoTypeMessage(name string) string {
+	identity := "github:<owner>/<repo>:refs/heads/main"
+	if repo, ref := os.Getenv("GITHUB_REPOSITORY"), os.Getenv("GITHUB_REF"); repo != "" && ref != "" {
+		identity = "github:" + repo + ":" + ref
+	}
+	return fmt.Sprintf(`no --type, and no terminal: the default enrolls the agent on this machine by code, and a person must approve the code.
+  In CI, use workload identity (nothing is stored; the job proves where it runs):
+    lumo agents create --name %q --type workload --workload-provider github --workload-identity %q
+  On a developer machine, run the same command in a terminal, or 'lumo agents enroll'.
+  For a stored secret, ask for it by name: --type api_key or --type client_secret`, name, identity)
+}
+
+// addWorkloadBinding adds the workload identity fields of the admin API.
+func addWorkloadBinding(cmd *cobra.Command, identityType string, body map[string]interface{}) error {
+	provider, _ := cmd.Flags().GetString("workload-provider")
+	identity, _ := cmd.Flags().GetString("workload-identity")
+	cfg, _ := cmd.Flags().GetStringToString("workload-config")
+	if provider == "" && identity == "" && len(cfg) == 0 {
+		return nil
+	}
+	if identityType != "workload" {
+		return fmt.Errorf("--workload-provider, --workload-identity and --workload-config need --type workload")
+	}
+	if provider != "" {
+		body["workloadIdentityProvider"] = provider
+	}
+	if identity != "" {
+		body["workloadIdentity"] = identity
+	}
+	if len(cfg) > 0 {
+		body["workloadIdentityConfig"] = cfg
+	}
+	return nil
 }

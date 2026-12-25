@@ -19,5 +19,5 @@ func authHeader(cfg *config.Config) (string, error) {
 	case client.AuthAPIKey:
 		return "ApiKey " + cfg.APIKey, nil
 	}
-	return "", fmt.Errorf("not authenticated; run 'lumo login' or set LUMO_API_KEY")
+	return "", fmt.Errorf("not authenticated; run 'lumo login' or set LUMOAUTH_API_KEY")
 }

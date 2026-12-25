@@ -161,13 +161,21 @@ var permissionsUpdateCmd = &cobra.Command{
 var permissionsDeleteCmd = &cobra.Command{
 	Use:   "delete <permission-id>",
 	Short: "Delete a permission",
-	Args:  cobra.ExactArgs(1),
+	Long: `Delete a permission. Every role loses it.
+
+The command asks for confirmation on a terminal and needs --yes in a script.`,
+	Example: `  lumo permissions delete "$(lumo permissions list -o json | jq -r '.data[] | select(.name == "reports.export") | .id')"`,
+	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient()
 		if err != nil {
 			return err
 		}
 		p := getPrinter()
+		ok, err := confirmDelete(cmd, c, "permission", args[0], fmt.Sprintf("/permissions/%s", args[0]), "name", "slug")
+		if err != nil || !ok {
+			return err
+		}
 		resp, err := c.Delete(fmt.Sprintf("/permissions/%s", args[0]))
 		if err != nil {
 			return err
@@ -182,6 +190,7 @@ var permissionsDeleteCmd = &cobra.Command{
 }
 
 func init() {
+	addYesFlag(permissionsDeleteCmd, "Delete the permission")
 	permissionsListCmd.Flags().Int("page", 1, "Page number")
 	permissionsListCmd.Flags().Int("limit", 25, "Results per page")
 

@@ -33,11 +33,11 @@ var (
 
 func init() {
 	rootCmd.AddCommand(initCmd)
-	initCmd.Flags().StringVar(&initFramework, "framework", "", "Starter to scaffold: next | express | fastapi | go")
+	initCmd.Flags().StringVar(&initFramework, "framework", "", "Starter to scaffold: agent | next | express | fastapi | go")
 	initCmd.Flags().StringVar(&initDir, "dir", ".", "Target directory (created if missing)")
-	initCmd.Flags().StringVar(&initOrgID, "org", "", "Organization slug to pre-fill in .env (defaults to LUMO_ORG, then the active profile)")
+	initCmd.Flags().StringVar(&initOrgID, "org", "", "Organization slug to pre-fill in .env (defaults to LUMOAUTH_ORG_ID, then the active profile)")
 	initCmd.Flags().StringVar(&initClientID, "client-id", "", "OAuth client ID to pre-fill in .env (e.g. the Starter App's, from the dashboard Quickstart page)")
-	initCmd.Flags().StringVar(&initSDKPath, "sdk-path", "", "Install the LumoAuth SDK from a local source checkout (the directory containing sdk-js, sdk-python and sdk-go) instead of the package registry. Defaults to $LUMO_SDK_PATH")
+	initCmd.Flags().StringVar(&initSDKPath, "sdk-path", "", "Install the LumoAuth SDK from a local source checkout (the directory containing sdk-js, sdk-python and sdk-go) instead of the package registry. Defaults to $LUMOAUTH_SDK_PATH")
 }
 
 var initCmd = &cobra.Command{
@@ -49,10 +49,13 @@ and base URL from your current credentials (run 'lumo login' first), or pass
 --org to override. Pass --client-id to pre-fill the OAuth client ID as well.
 
 The SDK installs from its public registry (npm / PyPI / the Go proxy). When
-working on the SDK itself, pass --sdk-path (or set LUMO_SDK_PATH) pointing at
+working on the SDK itself, pass --sdk-path (or set LUMOAUTH_SDK_PATH) pointing at
 a LumoAuth source checkout and the starter installs from those local sources.
 
 Available starters:
+  agent     A Python agent with an identity and no stored secret: it signs
+            in with the key of 'lumo agents enroll', asks LumoAuth about
+            two actions, and ends at the one that LumoAuth refuses
   next      Next.js 16 (App Router) + @lumoauth/nextjs
   express   Express.js + @lumoauth/express middleware
   fastapi   FastAPI + lumoauth Python SDK
@@ -69,6 +72,7 @@ var initForce bool
 func init() { initCmd.Flags().BoolVar(&initForce, "force", false, "Overwrite existing files") }
 
 var supportedFrameworks = map[string]string{
+	"agent":   "Python agent with a LumoAuth identity and no stored secret",
 	"next":    "Next.js 16 (App Router) + @lumoauth/nextjs",
 	"express": "Express.js + @lumoauth/express middleware",
 	"fastapi": "FastAPI + lumoauth Python SDK",
@@ -85,7 +89,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 	}
 	desc, ok := supportedFrameworks[initFramework]
 	if !ok {
-		return fmt.Errorf("unknown framework %q — try: next, express, fastapi, go", initFramework)
+		return fmt.Errorf("unknown framework %q. Available: agent, next, express, fastapi, go", initFramework)
 	}
 
 	target, err := filepath.Abs(initDir)
@@ -122,7 +126,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 	// anything is written.
 	sdkPath := initSDKPath
 	if sdkPath == "" {
-		sdkPath = os.Getenv("LUMO_SDK_PATH")
+		sdkPath = config.Env(config.EnvSDKPath)
 	}
 	var sdk *localSDK
 	if sdkPath != "" {
@@ -203,12 +207,16 @@ func runInit(cmd *cobra.Command, args []string) error {
 		fmt.Fprintln(os.Stderr, "  LumoAuth SDK: package registry. If the install step cannot find the")
 		fmt.Fprintln(os.Stderr, "  LumoAuth packages, re-run with --sdk-path <lumoauth checkout> --force.")
 	}
-	if initClientID == "" {
+	if initClientID == "" && initFramework != "agent" {
 		fmt.Fprintln(os.Stderr, "  Set the OAuth client ID in the .env file before signing in (or re-run with --client-id).")
 	}
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Next steps:")
 	switch initFramework {
+	case "agent":
+		fmt.Fprintf(os.Stderr, "  lumo agents enroll --org %s --name \"my-first-agent\" --capabilities documents:read\n", orgID)
+		fmt.Fprintln(os.Stderr, "  cd "+initDir+" && python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt && python agent.py")
+		fmt.Fprintln(os.Stderr, "  The agent ends at an action that LumoAuth refuses (README.md).")
 	case "next":
 		fmt.Fprintln(os.Stderr, "  Register http://localhost:3000/ as a post-logout redirect URI on the OAuth client, so that sign-out returns to the app (README.md).")
 		fmt.Fprintln(os.Stderr, "  cd "+initDir+" && npm install && npm run dev")
@@ -258,7 +266,7 @@ func prepareLocalSDK(framework, sdkPath, target string) (*localSDK, error) {
 	}
 	sdk := &localSDK{framework: framework, root: root}
 
-	sub := map[string]string{"next": "sdk-js", "express": "sdk-js", "fastapi": "sdk-python", "go": "sdk-go"}[framework]
+	sub := map[string]string{"next": "sdk-js", "express": "sdk-js", "fastapi": "sdk-python", "agent": "sdk-python", "go": "sdk-go"}[framework]
 	if _, err := os.Stat(filepath.Join(root, sub)); err != nil {
 		return nil, fmt.Errorf("--sdk-path %s: no %s directory found — point it at the root of a LumoAuth source checkout", root, sub)
 	}
@@ -339,8 +347,15 @@ func (s *localSDK) rewrite(rel, content string) (string, error) {
 		}
 		local := "lumoauth[fastapi] @ file://" + filepath.ToSlash(filepath.Join(s.root, "sdk-python"))
 		return strings.Replace(content, registryDep, local, 1), nil
+	case rel == "requirements.txt" && s.framework == "agent":
+		registryDep := regexp.MustCompile(`lumoauth\[dpop\]>=[0-9][^\s]*`).FindString(content)
+		if registryDep == "" {
+			return "", fmt.Errorf("requirements.txt template has no lumoauth[dpop]>= line to rewrite")
+		}
+		local := "lumoauth[dpop] @ file://" + filepath.ToSlash(filepath.Join(s.root, "sdk-python"))
+		return strings.Replace(content, registryDep, local, 1), nil
 	case rel == "go.mod" && s.framework == "go":
-		return content + "\nreplace github.com/lumoauth/lumo-auth-go => " + filepath.ToSlash(filepath.Join(s.root, "sdk-go")) + "\n", nil
+		return content + "\nreplace github.com/lumoauth/lumo-auth-go/v2 => " + filepath.ToSlash(filepath.Join(s.root, "sdk-go")) + "\n", nil
 	}
 	return content, nil
 }

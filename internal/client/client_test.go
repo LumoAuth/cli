@@ -213,6 +213,31 @@ func TestMfaErrorHints(t *testing.T) {
 	}
 }
 
+// The hint names the 'admin' scope only where the server accepts it in
+// place of the missing scope: never for jit:approve.
+func TestScopeHintNamesAdminOnlyWhereItHelps(t *testing.T) {
+	cases := []struct {
+		required  []interface{}
+		wantAdmin bool
+	}{
+		{[]interface{}{"admin:agents:write"}, true},
+		{[]interface{}{"mcp:read"}, true},
+		{[]interface{}{"jit:approve"}, false},
+		{[]interface{}{"admin:clients:register"}, false},
+		{[]interface{}{"jit:approve", "admin:agents:read"}, true},
+	}
+	for _, c := range cases {
+		e := &APIError{StatusCode: 403, Auth: AuthToken, OrgID: "acme", Details: map[string]interface{}{"required_scopes": c.required}}
+		hint := e.Hint()
+		if got := strings.Contains(hint, "'admin' scope"); got != c.wantAdmin {
+			t.Errorf("required %v: hint names the admin scope = %v, want %v: %s", c.required, got, c.wantAdmin, hint)
+		}
+		if !strings.Contains(hint, "lumo login --scope") {
+			t.Errorf("required %v: the hint must name the sign-in command: %s", c.required, hint)
+		}
+	}
+}
+
 func TestBillingGateHints(t *testing.T) {
 	isolatedConfig(t)
 
@@ -264,5 +289,20 @@ func TestBillingGateHints(t *testing.T) {
 	apiErr, _ = err.(*APIError)
 	if apiErr == nil || apiErr.Limit != "custom_domains" || !strings.Contains(apiErr.Hint(), "custom domains") || !strings.Contains(apiErr.Hint(), "Upgrade to the Business plan") {
 		t.Fatalf("expected limit hint, got %v", err)
+	}
+}
+
+// `status` is the HTTP status as a number in the generic envelope, and the
+// state of the named object as a word in a few answers. Only the word is
+// kept.
+func TestErrorStateIsTheStatusWordOnly(t *testing.T) {
+	c := &Client{cfg: &config.Config{BaseURL: "https://x.test", OrgID: "acme"}}
+	e := c.apiError(410, "GET", "https://x.test/orgs/acme/api/v1/jit/pending/jit_1", []byte(`{"error":"request_not_pending","error_description":"The request no longer waits for a decision.","status":"denied"}`))
+	if e.Code != "request_not_pending" || e.State != "denied" {
+		t.Errorf("code %q, state %q", e.Code, e.State)
+	}
+	e = c.apiError(404, "GET", "https://x.test/orgs/acme/api/v1/admin/users/1", []byte(`{"error":true,"message":"User not found","status":404}`))
+	if e.State != "" || e.Message != "User not found" {
+		t.Errorf("a numeric status is not a state: %q, message %q", e.State, e.Message)
 	}
 }

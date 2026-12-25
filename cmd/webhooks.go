@@ -187,13 +187,21 @@ var webhooksUpdateCmd = &cobra.Command{
 var webhooksDeleteCmd = &cobra.Command{
 	Use:   "delete <webhook-id>",
 	Short: "Delete a webhook",
-	Args:  cobra.ExactArgs(1),
+	Long: `Delete a webhook. LumoAuth sends it no more events.
+
+The command asks for confirmation on a terminal and needs --yes in a script.`,
+	Example: `  lumo webhooks delete "$(lumo webhooks list -o json | jq -r '.data[0].id')"`,
+	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		c, err := getClient()
 		if err != nil {
 			return err
 		}
 		p := getPrinter()
+		ok, err := confirmDelete(cmd, c, "webhook", args[0], fmt.Sprintf("/webhooks/%s", args[0]), "url", "name")
+		if err != nil || !ok {
+			return err
+		}
 		resp, err := c.Delete(fmt.Sprintf("/webhooks/%s", args[0]))
 		if err != nil {
 			return err
@@ -267,6 +275,7 @@ func webhookTestOutcome(webhookID string, resp []byte) (bool, string) {
 }
 
 func init() {
+	addYesFlag(webhooksDeleteCmd, "Delete the webhook")
 	webhooksListCmd.Flags().Int("page", 1, "Page number")
 
 	webhooksCreateCmd.Flags().String("url", "", "Webhook URL (required)")

@@ -11,7 +11,7 @@ Visit http://localhost:3000. The app sends you to the sign-in page of your organ
 
 ## The application in LumoAuth
 
-`LUMO_CLIENT_ID` in `.env` is the client ID of your application. The **Starter App** of your organization already allows the redirect URI `http://localhost:3000/auth/callback`. Copy its client ID from **Applications** in the portal. To use an application of your own, create it there with that redirect URI. For the type **Web application**, set `LUMO_CLIENT_SECRET` too.
+`LUMOAUTH_CLIENT_ID` in `.env` is the client ID of your application. The **Starter App** of your organization already allows the redirect URI `http://localhost:3000/auth/callback`. Copy its client ID from **Applications** in the portal. To use an application of your own, create it there with that redirect URI. For the type **Web application**, set `LUMOAUTH_CLIENT_SECRET` too.
 
 Register the address that sign-out returns to: open the application's **Configuration** tab, expand **Logout**, enter `http://localhost:3000/` under **Post-logout redirect URIs**, and click **Save configuration**. The Starter App has none. Without it, sign-out still ends the LumoAuth session, but the browser stays on the LumoAuth signed-out page.
 

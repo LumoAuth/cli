@@ -44,22 +44,21 @@ func Load(flagAPIKey, flagOrgID, flagBaseURL, flagFormat string, flagInsecure bo
 	}
 
 	// 2. Override with environment variables
-	if v := os.Getenv("LUMO_API_KEY"); v != "" {
+	if v := Env(EnvAPIKey); v != "" {
 		cfg.APIKey = v
 	}
-	// LUMO_ORG is the documented name; LUMO_ORG_ID is kept for existing scripts.
-	if v := os.Getenv("LUMO_ORG"); v != "" {
-		cfg.OrgID = v
-	} else if v := os.Getenv("LUMO_ORG_ID"); v != "" {
+	// LUMOAUTH_ORG_ID is the documented name; the older LUMO_ORG and
+	// LUMO_ORG_ID are read after it (see env.go).
+	if v := Env(EnvOrgID); v != "" {
 		cfg.OrgID = v
 	}
-	if v := os.Getenv("LUMO_BASE_URL"); v != "" {
+	if v := Env(EnvURL); v != "" {
 		cfg.BaseURL = v
 	}
-	if v := os.Getenv("LUMO_OUTPUT_FORMAT"); v != "" {
+	if v := Env(EnvOutputFormat); v != "" {
 		cfg.Format = v
 	}
-	if os.Getenv("LUMO_INSECURE") == "true" || os.Getenv("LUMO_INSECURE") == "1" {
+	if v := Env(EnvInsecure); v == "true" || v == "1" {
 		cfg.Insecure = true
 	}
 
@@ -136,7 +135,7 @@ func (c *Config) Validate() error {
 				"%w: stored credentials have expired and refresh failed.\n"+
 					"  Re-authenticate with 'lumo login', or switch to a long-lived API key:\n"+
 					"    1. Generate one at %s\n"+
-					"    2. lumo config set api_key <key>   (or export LUMO_API_KEY=<key>)",
+					"    2. lumo config set api_key <key>   (or export LUMOAUTH_API_KEY=<key>)",
 				ErrNotAuthenticated, apiKeysURL,
 			)
 		}
@@ -144,13 +143,13 @@ func (c *Config) Validate() error {
 			"%w.\n"+
 				"  Run 'lumo login' for interactive use, or use a long-lived API key for scripts:\n"+
 				"    1. Generate one at %s\n"+
-				"    2. lumo config set api_key <key>   (or export LUMO_API_KEY=<key>)",
+				"    2. lumo config set api_key <key>   (or export LUMOAUTH_API_KEY=<key>)",
 			ErrNotAuthenticated, apiKeysURL,
 		)
 	}
 
 	if c.OrgID == "" {
-		return fmt.Errorf("organization slug is required. Pass --org <slug>, set LUMO_ORG, or run 'lumo login --org <slug>'")
+		return fmt.Errorf("organization slug is required. Pass --org <slug>, set LUMOAUTH_ORG_ID, or run 'lumo login --org <slug>'")
 	}
 	return nil
 }
@@ -178,7 +177,7 @@ func (c *Config) InheritFromProfile(creds *Credentials) {
 // UseOrgAPIKey switches to the API key that `lumo dev start` stored for the
 // organization being addressed, when there is one. A key belongs to exactly
 // one organization, so for a sandbox its own key replaces a configured key
-// (LUMO_API_KEY, --api-key, config.yaml), which can only be another
+// (LUMOAUTH_API_KEY, --api-key, config.yaml), which can only be another
 // organization's. Call it after InheritFromProfile.
 func (c *Config) UseOrgAPIKey() {
 	if key := OrgAPIKey(c.OrgID, c.BaseURL); key != "" {
@@ -203,7 +202,7 @@ func apiKeysSettingsURL(baseURL, orgID string) string {
 
 // ConfigDir returns the config directory path.
 func ConfigDir() string {
-	if v := os.Getenv("LUMO_CONFIG_DIR"); v != "" {
+	if v := Env(EnvHome); v != "" {
 		return v
 	}
 	home, err := os.UserHomeDir()

@@ -36,12 +36,12 @@ app.use(session({
 // Wires GET /auth/login, GET /auth/callback, GET|POST /auth/logout. Sets
 // req.user from the session for downstream handlers.
 app.use(lumoAuthMiddleware({
-  baseUrl: process.env.LUMO_BASE_URL,
-  organization: process.env.LUMO_ORG_ID,
-  clientId: process.env.LUMO_CLIENT_ID,
-  // Leave LUMO_CLIENT_SECRET empty for a public (PKCE-only) client such as
+  baseUrl: process.env.LUMOAUTH_URL,
+  organization: process.env.LUMOAUTH_ORG_ID,
+  clientId: process.env.LUMOAUTH_CLIENT_ID,
+  // Leave LUMOAUTH_CLIENT_SECRET empty for a public (PKCE-only) client such as
   // the Starter App.
-  clientSecret: process.env.LUMO_CLIENT_SECRET || undefined,
+  clientSecret: process.env.LUMOAUTH_CLIENT_SECRET || undefined,
   // Register this address as a post-logout redirect URI on the client.
   postLogoutRedirect: `${appUrl.origin}/`,
 }));

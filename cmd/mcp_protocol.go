@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+
+	"github.com/lumoauth/cli/internal/agentkey"
 )
 
 // mcpCall sends one JSON-RPC request to an MCP server for `lumo mcp test`
@@ -25,11 +27,46 @@ type mcpCall struct {
 	endpoint string
 	token    string
 	log      io.Writer
+
+	// dpopKey, when set, makes every request a DPoP request (RFC 9449):
+	// "Authorization: DPoP <token>" plus a fresh proof in the DPoP header
+	// that names this method and URL and the hash of the token. The token
+	// must have been issued to this key.
+	dpopKey *agentkey.Key
+	// authorization, when set, is sent as the Authorization header as it is
+	// ('lumo mcp doctor' uses it for calls that a server must refuse).
+	authorization string
+	// noAuth sends no Authorization header at all.
+	noAuth bool
+	// dpopNonce is the server's last DPoP-Nonce (RFC 9449 §9).
+	dpopNonce string
+}
+
+// authorize puts the credential of this call on a request.
+func (m *mcpCall) authorize(req *http.Request) error {
+	switch {
+	case m.noAuth:
+		return nil
+	case m.authorization != "":
+		req.Header.Set("Authorization", m.authorization)
+		return nil
+	case m.dpopKey != nil:
+		proof, err := m.dpopKey.Proof(req.Method, req.URL.String(), m.token, m.dpopNonce)
+		if err != nil {
+			return err
+		}
+		req.Header.Set("Authorization", "DPoP "+m.token)
+		req.Header.Set("DPoP", proof)
+		return nil
+	}
+	req.Header.Set("Authorization", "Bearer "+m.token)
+	return nil
 }
 
 // mcpReply is the answer to the request that the person asked for.
 type mcpReply struct {
 	status  int
+	header  http.Header
 	body    []byte // the JSON-RPC message (taken out of an SSE stream), or the raw body
 	version string // the protocol version that was used
 }
@@ -95,12 +132,12 @@ func (m *mcpCall) stateless(method string, params map[string]interface{}) (*mcpR
 	if name := mcpNameHeader(method, p); name != "" {
 		headers["Mcp-Name"] = name
 	}
-	status, _, body, err := m.post(rpcRequest(1, method, p), headers, 1)
+	status, header, body, err := m.post(rpcRequest(1, method, p), headers, 1)
 	if err != nil {
 		return nil, fmt.Errorf("MCP request failed: %w", err)
 	}
 	fmt.Fprintf(m.log, "← HTTP %d\n", status)
-	return &mcpReply{status: status, body: body, version: mcpProtocolVersion}, nil
+	return &mcpReply{status: status, header: header, body: body, version: mcpProtocolVersion}, nil
 }
 
 // handshake runs initialize with the requested version, accepts the
@@ -117,6 +154,12 @@ func (m *mcpCall) handshake(requested, method string, params map[string]interfac
 	status, header, body, err := m.post(initReq, nil, 1)
 	if err != nil {
 		return nil, fmt.Errorf("initialize: %w", err)
+	}
+	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+		// The server refused the credential before any protocol work: that
+		// answer is the result of the call.
+		fmt.Fprintf(m.log, "← HTTP %d\n", status)
+		return &mcpReply{status: status, header: header, body: body, version: requested}, nil
 	}
 	if status < 200 || status >= 300 {
 		return nil, fmt.Errorf("initialize answered HTTP %d: %s", status, snippet(body))
@@ -159,12 +202,12 @@ func (m *mcpCall) handshake(requested, method string, params map[string]interfac
 	}
 
 	fmt.Fprintf(m.log, "→ %s (protocol %s)\n", method, version)
-	status, _, body, err = m.post(rpcRequest(2, method, copyParams(params)), headers, 2)
+	status, header, body, err = m.post(rpcRequest(2, method, copyParams(params)), headers, 2)
 	if err != nil {
 		return nil, fmt.Errorf("MCP request failed: %w", err)
 	}
 	fmt.Fprintf(m.log, "← HTTP %d\n", status)
-	return &mcpReply{status: status, body: body, version: version}, nil
+	return &mcpReply{status: status, header: header, body: body, version: version}, nil
 }
 
 // endSession asks the server to end the session (DELETE, best effort).
@@ -173,7 +216,9 @@ func (m *mcpCall) endSession(headers map[string]string) {
 	if err != nil {
 		return
 	}
-	req.Header.Set("Authorization", "Bearer "+m.token)
+	if m.authorize(req) != nil {
+		return
+	}
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
@@ -187,12 +232,27 @@ func (m *mcpCall) endSession(headers map[string]string) {
 // the JSON-RPC response with that id, also when the server answers with an
 // SSE stream; otherwise the body as it came.
 func (m *mcpCall) post(msg map[string]interface{}, headers map[string]string, wantID interface{}) (int, http.Header, []byte, error) {
+	status, header, body, err := m.postOnce(msg, headers, wantID)
+	// RFC 9449 §9: a resource server may ask for a nonce in the proof. The
+	// request is sent once more with it.
+	if err == nil && m.dpopKey != nil && status == http.StatusUnauthorized {
+		if nonce := header.Get("DPoP-Nonce"); nonce != "" && nonce != m.dpopNonce {
+			m.dpopNonce = nonce
+			return m.postOnce(msg, headers, wantID)
+		}
+	}
+	return status, header, body, err
+}
+
+func (m *mcpCall) postOnce(msg map[string]interface{}, headers map[string]string, wantID interface{}) (int, http.Header, []byte, error) {
 	payload, _ := json.Marshal(msg)
 	req, err := http.NewRequest("POST", m.endpoint, bytes.NewReader(payload))
 	if err != nil {
 		return 0, nil, nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+m.token)
+	if err := m.authorize(req); err != nil {
+		return 0, nil, nil, err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	// Streamable HTTP: the client accepts both media types.
 	req.Header.Set("Accept", "application/json, text/event-stream")

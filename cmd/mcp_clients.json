@@ -1,0 +1,497 @@
+{
+  "updated": "2026-12-24",
+  "note": "Every fact has its source. evidence is 'tested' (the client was run on that date against a test server that recorded its requests), 'documentation' (the client's own documentation, read on that date, with the sentence quoted) or 'none' (not verified).",
+  "clients": [
+    {
+      "id": "claude-code",
+      "name": "Claude Code",
+      "documented_as": "Claude Code",
+      "facts": {
+        "cimd": {
+          "value": "yes",
+          "evidence": "tested",
+          "date": "2026-12-24",
+          "version": "2.1.358",
+          "source": "A run of the client on this date against a local test server that recorded its requests.",
+          "note": "With Client ID Metadata Documents and the method none advertised, the client sent https://claude.ai/oauth/claude-code-client-metadata as its client id."
+        },
+        "dcr": {
+          "value": "yes",
+          "evidence": "tested",
+          "date": "2026-12-24",
+          "version": "2.1.358",
+          "source": "A run of the client on this date against a local test server that recorded its requests.",
+          "note": "Without Client ID Metadata Documents in the metadata, the client registered itself as a public client with one redirect address."
+        },
+        "preregistered": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://code.claude.com/docs/en/mcp",
+          "quote": "Use `--client-id` to pass your app's client ID. The `--client-secret` flag prompts for the secret with masked input"
+        },
+        "resource_param": {
+          "value": "yes",
+          "evidence": "tested",
+          "date": "2026-12-24",
+          "version": "2.1.358",
+          "source": "A run of the client on this date against a local test server that recorded its requests.",
+          "note": "The authorization request and the token request both carried the resource parameter with the server's address."
+        },
+        "iss_check": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://code.claude.com/docs/en/errors",
+          "quote": "A sign-in whose redirect carries no `iss` parameter passes the check, unless the server's metadata sets `authorization_response_iss_parameter_supported`, in which case Claude Code fails the sign-in."
+        },
+        "static_headers": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://code.claude.com/docs/en/mcp",
+          "quote": "If you configure an `Authorization` header, Claude Code uses it as the server's credential and doesn't fall back to OAuth for that server."
+        },
+        "dpop": {
+          "value": "no",
+          "evidence": "tested",
+          "date": "2026-12-24",
+          "version": "2.1.358",
+          "source": "A run of the client on this date against a local test server that recorded its requests.",
+          "note": "The test server required DPoP and its authorization server offered it. The token request carried no DPoP proof, and the sign-in ended with the authorization server's error."
+        },
+        "pkce_s256": {
+          "value": "yes",
+          "evidence": "tested",
+          "date": "2026-12-24",
+          "version": "2.1.358",
+          "source": "A run of the client on this date against a local test server that recorded its requests.",
+          "note": "The authorization request carried code_challenge_method=S256, and the token request a code_verifier."
+        },
+        "runs_from": {
+          "value": "local",
+          "evidence": "tested",
+          "date": "2026-12-24",
+          "version": "2.1.358",
+          "source": "A run of the client on this date against a local test server that recorded its requests.",
+          "note": "The client connected from this machine to a server on localhost."
+        }
+      },
+      "redirect_uris": "http://localhost:<port>/callback (a random port; fix it with --callback-port)",
+      "transports": "Streamable HTTP (type http, alias streamable-http), SSE (deprecated), stdio, ws",
+      "version_read": "2.1.358",
+      "preregistered_how": "claude mcp add --transport http --client-id <client-id> --callback-port <port> <name> <url>"
+    },
+    {
+      "id": "claude-ai",
+      "name": "Claude.ai",
+      "documented_as": "Claude.ai / Claude Desktop / mobile / Cowork custom connectors (remote MCP)",
+      "facts": {
+        "cimd": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://claude.com/docs/connectors/building/authentication",
+          "quote": "Claude normally selects CIMD only when your authorization server metadata advertises both `\"client_id_metadata_document_supported\": true` and `\"none\"` in `token_endpoint_auth_methods_supported`, and otherwise falls back to DCR."
+        },
+        "dcr": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://claude.com/docs/connectors/building/authentication",
+          "quote": "DCR causes Claude to register a new client on every fresh connection, which can result in very large numbers of registered clients on your authorization server."
+        },
+        "preregistered": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://claude.com/docs/connectors/custom/add-unlisted",
+          "quote": "**Your own OAuth client** or **Use your own OAuth client**: enter a client ID you registered with the server. Leave the secret blank unless your authorization server requires one."
+        },
+        "resource_param": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://claude.com/docs/connectors/building/troubleshooting",
+          "quote": "Claude sends the [RFC 8707](https://www.rfc-editor.org/rfc/rfc8707) `resource` parameter on authorization and token requests, set to the canonical form of your MCP server URL, including any path component."
+        },
+        "iss_check": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The client's documentation does not state it."
+        },
+        "static_headers": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://claude.com/docs/connectors/building/authentication",
+          "quote": "standard authentication header names such as `authorization`, `x-api-key`, and `x-auth-token` work for every connector. If you need a different header name, Anthropic has to approve it"
+        },
+        "dpop": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The client's documentation does not mention DPoP."
+        },
+        "pkce_s256": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://claude.com/docs/connectors/building/authentication",
+          "quote": "Claude includes a [PKCE](https://datatracker.ietf.org/doc/html/rfc7636) `code_challenge` with `code_challenge_method=S256` on every authorization request, regardless of which registration mechanism it uses."
+        },
+        "runs_from": {
+          "value": "vendor",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://claude.com/docs/connectors/building/authentication",
+          "quote": "Discovery requests to the authorization server come from the same IP range as requests to your MCP server, so a WAF in front of your identity provider can break the flow even when your MCP server is reachable"
+        },
+        "port_443_only": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp",
+          "quote": "Your server must also be reachable on the standard HTTPS port (443). Claude can't connect to a URL that specifies another port (for example, https://example.com:8443/mcp )."
+        }
+      },
+      "redirect_uris": "https://claude.ai/api/mcp/auth_callback",
+      "transports": "Streamable HTTP; legacy HTTP+SSE (being deprecated); no stdio for remote connectors",
+      "label": "Claude.ai connectors",
+      "preregistered_how": "In the connector dialog, choose your own OAuth client and enter the client id."
+    },
+    {
+      "id": "chatgpt",
+      "name": "ChatGPT",
+      "documented_as": "ChatGPT custom MCP servers / plugins (formerly connectors / apps)",
+      "facts": {
+        "cimd": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://developers.openai.com/plugins/build/auth",
+          "quote": "For authorization servers that meet the issuer identification requirements above, ChatGPT uses the stable `https://chatgpt.com/oauth/client.json`; for other servers, it uses the callback-ID-specific `https://chatgpt.com/oauth/{callback_id}/client.json`."
+        },
+        "dcr": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://developers.openai.com/plugins/build/auth",
+          "quote": "DCR is still supported. If you include `registration_endpoint`, ChatGPT can register dynamically when the plugin builder chooses DCR or CIMD is not available."
+        },
+        "preregistered": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://developers.openai.com/api/docs/guides/custom-mcp-server",
+          "quote": "For OAuth, if static credentials are provided, then they will be used. Otherwise, ChatGPT can use Client ID Metadata Documents when the authorization server advertises support and the app creator chooses CIMD."
+        },
+        "resource_param": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://developers.openai.com/plugins/build/auth",
+          "quote": "Expect ChatGPT to append `resource=https%3A%2F%2Fyour-mcp.example.com` to both the authorization and token requests."
+        },
+        "iss_check": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://developers.openai.com/plugins/build/auth",
+          "quote": "If the server advertises issuer identification but omits `iss` or returns a mismatch, ChatGPT and Codex reject the response."
+        },
+        "static_headers": {
+          "value": "no",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://developers.openai.com/plugins/build/auth",
+          "quote": "ChatGPT does **not** support machine-to-machine OAuth grants such as client credentials, service accounts, or JWT bearer assertions, nor can it present custom API keys or customer-provided mTLS certificates."
+        },
+        "dpop": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The client's documentation does not mention DPoP."
+        },
+        "pkce_s256": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://developers.openai.com/plugins/build/auth",
+          "quote": "`code_challenge_methods_supported`: must include `S256`. MCP servers are unsupported when their authorization server metadata omits this field or does not advertise `S256`"
+        },
+        "runs_from": {
+          "value": "vendor",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://developers.openai.com/plugins/deploy/connect-chatgpt",
+          "quote": "The MCP server is reachable through a public HTTPS endpoint or [Secure MCP Tunnel]"
+        }
+      },
+      "redirect_uris": "https://chatgpt.com/connector/oauth/{callback_id} OR https://chatgpt.com/connector_platform_oauth_redirect",
+      "transports": "Streamable HTTP and SSE; stdio only behind a Secure MCP Tunnel",
+      "label": "ChatGPT connectors",
+      "preregistered_how": "Enter the client id of a client that you registered when you add the server."
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor",
+      "documented_as": "Cursor (docs now name it 'Grok Build'; Agents Window)",
+      "facts": {
+        "cimd": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The client's documentation does not state it."
+        },
+        "dcr": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://docs.grok.com/build/agents-window/mcp",
+          "quote": "With dynamic client registration, Grok Build registers as a public client with no client secret."
+        },
+        "preregistered": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://docs.grok.com/build/agents-window/mcp",
+          "quote": "For MCP servers that use OAuth, you can provide **static OAuth client credentials** in `mcp.json` instead of dynamic client registration."
+        },
+        "resource_param": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The client's documentation does not state it."
+        },
+        "iss_check": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The client's documentation does not state it."
+        },
+        "static_headers": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://docs.grok.com/build/agents-window/mcp",
+          "quote": "\"Authorization\": \"Bearer ${env:MY_SERVICE_TOKEN}\""
+        },
+        "dpop": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The client's documentation does not mention DPoP."
+        },
+        "pkce_s256": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The documentation names PKCE without the method, or does not state it."
+        },
+        "runs_from": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The documentation does not state from where the client calls the server."
+        }
+      },
+      "redirect_uris": "https://www.cursor.com/agents/mcp/oauth/callback (web and agents) and http://localhost:8787/callback (desktop app)",
+      "transports": "stdio, SSE, Streamable HTTP",
+      "version_read": "not shown",
+      "preregistered_how": "Set CLIENT_ID in the auth object of the server's entry in mcp.json.",
+      "renamed": "The vendor's documentation now names the product Grok Build."
+    },
+    {
+      "id": "vscode",
+      "name": "VS Code with Copilot",
+      "documented_as": "VS Code with GitHub Copilot",
+      "facts": {
+        "cimd": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://code.visualstudio.com/api/extension-guides/ai/mcp",
+          "quote": "The authorization server fetches the JSON metadata from the same URL the editor sends as its `client_id`, `https://vscode.dev/oauth/client-metadata.json`. This URL is intended to stay stable."
+        },
+        "dcr": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://code.visualstudio.com/api/extension-guides/ai/mcp",
+          "quote": "If your authorization server doesn't support CIMD, use Dynamic Client Registration (DCR) or provide instructions for configuring a pre-registered client ID and, when required, a client secret.",
+          "note": "Stated as guidance to server authors."
+        },
+        "preregistered": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://code.visualstudio.com/docs/agents/reference/mcp-configuration",
+          "quote": "A client secret is not part of `mcp.json`. If the server's OAuth client is confidential, select the **Set Client Secret** CodeLens that appears above `oauth.clientId` in `mcp.json`."
+        },
+        "resource_param": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The client's documentation does not state it."
+        },
+        "iss_check": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The client's documentation does not state it."
+        },
+        "static_headers": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://code.visualstudio.com/docs/agents/reference/mcp-configuration",
+          "quote": "`headers` | No | HTTP headers for authentication or configuration | `{\"Authorization\": \"Bearer ${input:api-token}\"}`"
+        },
+        "dpop": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The client's documentation does not mention DPoP."
+        },
+        "pkce_s256": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The documentation names PKCE without the method, or does not state it."
+        },
+        "runs_from": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The documentation does not state from where the client calls the server."
+        }
+      },
+      "redirect_uris": "http://127.0.0.1:33418/ and https://vscode.dev/redirect",
+      "transports": "stdio, Streamable HTTP (type http), legacy SSE",
+      "version_read": "1.151",
+      "preregistered_how": "Set oauth.clientId in the server's entry in mcp.json."
+    },
+    {
+      "id": "windsurf",
+      "name": "Windsurf",
+      "documented_as": "Windsurf (docs now name it 'Devin Desktop (Windsurf)'; agents: legacy Cascade, and Devin Local which shares the Devin CLI harness)",
+      "facts": {
+        "cimd": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The client's documentation does not state it."
+        },
+        "dcr": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://docs.devin.ai/cli/extensibility/mcp/configuration",
+          "quote": "Most OAuth-based MCP servers support dynamic client registration (DCR), so Devin CLI registers itself automatically and you don't need to provide any client credentials.",
+          "note": "Stated for the Devin Local agent, and not for the legacy Cascade agent."
+        },
+        "preregistered": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://docs.devin.ai/cli/extensibility/mcp/configuration",
+          "quote": "When `oauthClientId` is set, Devin CLI skips dynamic client registration and uses your pre-registered client during the OAuth flow.",
+          "note": "Stated for the Devin Local agent, and not for the legacy Cascade agent."
+        },
+        "resource_param": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://docs.devin.ai/cli/extensibility/mcp/configuration",
+          "quote": "During OAuth authorization and token exchange, Devin CLI sends an RFC 8707 `resource` parameter so the authorization server can issue audience-restricted tokens. By default the value is the MCP server's URL.",
+          "note": "Stated for the Devin Local agent, and not for the legacy Cascade agent."
+        },
+        "iss_check": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The client's documentation does not state it."
+        },
+        "static_headers": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://docs.devin.ai/cli/extensibility/mcp/configuration",
+          "quote": "if a server expects a static token, use `headers` (HTTP) or `env` (stdio) instead."
+        },
+        "dpop": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The client's documentation does not mention DPoP."
+        },
+        "pkce_s256": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The documentation names PKCE without the method, or does not state it."
+        },
+        "runs_from": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The documentation does not state from where the client calls the server."
+        }
+      },
+      "redirect_uris": "",
+      "transports": "stdio, Streamable HTTP, SSE",
+      "version_read": "v3.18.13",
+      "preregistered_how": "Set oauthClientId in the server's entry of the MCP configuration.",
+      "renamed": "The vendor's documentation now names the product Devin Desktop (Windsurf). The facts are those of its Devin Local agent; the documentation states almost nothing about sign-in for the legacy Cascade agent."
+    },
+    {
+      "id": "codex-cli",
+      "name": "Codex",
+      "documented_as": "OpenAI Codex CLI",
+      "facts": {
+        "cimd": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://learn.chatgpt.com/docs/extend/mcp?surface=cli",
+          "quote": "By default, Codex automatically chooses CIMD when the authorization server advertises `client_id_metadata_document_supported: true`, includes `none` in `token_endpoint_auth_methods_supported`, and the callback uses a supported loopback URL. Otherwise, Codex uses DCR when available."
+        },
+        "dcr": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://learn.chatgpt.com/docs/extend/mcp?surface=cli",
+          "quote": "Codex supports OAuth Client ID Metadata Documents (CIMD) and Dynamic Client Registration (DCR)."
+        },
+        "preregistered": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://learn.chatgpt.com/docs/extend/mcp?surface=cli",
+          "quote": "A configured OAuth client ID always takes precedence and skips client registration."
+        },
+        "resource_param": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The client's documentation does not state it."
+        },
+        "iss_check": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://learn.chatgpt.com/docs/extend/mcp?surface=cli",
+          "quote": "Codex validates any returned `iss` before exchanging the authorization code. A mismatched `iss` always rejects the response. When issuer support is advertised, a missing `iss` also rejects it."
+        },
+        "static_headers": {
+          "value": "yes",
+          "evidence": "documentation",
+          "date": "2026-12-24",
+          "source": "https://learn.chatgpt.com/docs/extend/mcp?surface=cli",
+          "quote": "`bearer_token_env_var` (optional): Environment variable name for a bearer token to send in `Authorization`."
+        },
+        "dpop": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The client's documentation does not mention DPoP."
+        },
+        "pkce_s256": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The documentation names PKCE without the method, or does not state it."
+        },
+        "runs_from": {
+          "value": "unknown",
+          "evidence": "none",
+          "note": "The documentation does not state from where the client calls the server."
+        }
+      },
+      "redirect_uris": "http://127.0.0.1:<port>/callback (stable, when the AS supports issuer identification) or http://127.0.0.1:<port>/callback/<callback_id>",
+      "transports": "stdio and Streamable HTTP (SSE is not listed)",
+      "version_read": "rust-v0.180.0",
+      "preregistered_how": "codex mcp add <name> --url <url> --oauth-client-id <client-id>"
+    }
+  ]
+}

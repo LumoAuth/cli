@@ -67,7 +67,7 @@ No organization yet? [Sign up at app.lumoauth.dev](https://app.lumoauth.dev/regi
 In CI and scripts, use an [API key](#use-an-api-key-in-ci-and-scripts) instead of the browser:
 
 ```bash
-LUMO_API_KEY=lmk_… LUMO_ORG=acme-corp lumo users list -o json
+LUMOAUTH_API_KEY=lmk_… LUMOAUTH_ORG_ID=acme-corp lumo users list -o json
 ```
 
 ## What you can do
@@ -80,8 +80,13 @@ Every command has the form `lumo <resource> <verb>`. Some common tasks:
 | Let a user who lost their phone sign in and enroll a new factor | `lumo users tap jane@acme.com --reason "Lost phone; verified by video call"` |
 | Require MFA, with 14 days for people to enroll | `lumo mfa policy set --requirement required --grace-days 14` |
 | See how many people use each MFA factor | `lumo mfa coverage` |
-| Register an AI agent with a key that expires in 90 days | `lumo agents create --name "Support bot" --key-expires-in-days 90` |
+| Give an AI agent an identity without a stored secret | `lumo agents enroll --name "Support bot" --capabilities tickets:read` |
+| Check the authorization of an MCP server from the outside | `lumo mcp doctor https://mcp.example.com/mcp` |
 | Call an MCP server with an agent's token | `lumo mcp test <server-id> <agent-id>` |
+| Review the tools of an MCP server that wait for approval | `lumo mcp tools approve <server-id>` |
+| Let each agent make at most 10 refunds per hour | `lumo limits set --action payments:refund --max-count 10 --window hour` |
+| Check a signed export of action records on your own computer | `lumo records verify action-records.json` |
+| Prove that the kill switch stops an agent | `lumo agents kill-switch test` |
 | Send live webhook events to your laptop | `lumo tunnel --to http://localhost:3000/webhooks` |
 | Send a failed webhook delivery again | `lumo webhooks deliveries replay <webhook-id> <delivery-id>` |
 | Start a throwaway organization for a pull request | `lumo dev start --name pr-1234 --ttl-hours 24` |
@@ -280,7 +285,7 @@ lumo login --org acme-corp
 
 What happens:
 
-1. `lumo` asks for your region: United States (`app.lumoauth.dev`) or European Union (`eu.app.lumoauth.dev`). Pass `--base-url` or set `LUMO_BASE_URL` to skip this question.
+1. `lumo` asks for your region: United States (`app.lumoauth.dev`) or European Union (`eu.app.lumoauth.dev`). Pass `--base-url` or set `LUMOAUTH_URL` to skip this question.
 2. `lumo` starts the OAuth device flow with `POST /orgs/{org}/api/v1/oauth/device_authorization`. It uses the first-party client `lumoauth-cli` and asks for the scopes `openid profile email admin`. When your organization does not allow `admin` for the CLI yet, `lumo` signs you in without it and prints how to allow it.
 3. `lumo` prints a user code and opens the verification page in your browser.
 4. You approve the sign-in in the portal.
@@ -309,8 +314,8 @@ Until `admin` is allowed, `lumo login` signs you in with `openid profile email` 
 ### Use an API key in CI and scripts
 
 ```bash
-export LUMO_API_KEY=lmk_your_key_here
-export LUMO_ORG=acme-corp
+export LUMOAUTH_API_KEY=lmk_your_key_here
+export LUMOAUTH_ORG_ID=acme-corp
 lumo users list -o json
 ```
 
@@ -333,14 +338,14 @@ lumo login --profile clientb --org clientb-corp  # second organization
 lumo profile list                 # all profiles (* marks the active one)
 lumo profile use acme             # change the active profile
 lumo users list --profile clientb # run one command with another profile
-LUMO_PROFILE=clientb lumo users list   # choose the profile with an environment variable (CI, direnv)
+LUMOAUTH_PROFILE=clientb lumo users list   # choose the profile with an environment variable (CI, direnv)
 
 lumo profile show [name]          # show a profile (tokens masked)
 lumo profile create staging --org acme-staging      # profile without tokens, for an API key
 lumo profile delete clientb       # remove a profile and its tokens
 ```
 
-Each profile keeps its own `org_id`, `base_url` and login tokens in `~/.lumoauth/credentials.yaml`. The `--profile` flag comes first, then `LUMO_PROFILE`, then `current_profile` in the credentials file. The `--org` flag still overrides the organization of the profile for one command.
+Each profile keeps its own `org_id`, `base_url` and login tokens in `~/.lumoauth/credentials.yaml`. The `--profile` flag comes first, then `LUMOAUTH_PROFILE`, then `current_profile` in the credentials file. The `--org` flag still overrides the organization of the profile for one command.
 
 `lumo` moves an older single-profile credentials file to the new format on first use. Your old credentials become the `default` profile, and `lumo` keeps the original file as `~/.lumoauth/credentials.yaml.bak`.
 
@@ -353,11 +358,11 @@ Each profile keeps its own `org_id`, `base_url` and login tokens in `~/.lumoauth
 | Priority | Source | Example |
 |----------|--------|---------|
 | 1 (highest) | Flags | `--org acme-corp --base-url https://eu.app.lumoauth.dev` |
-| 2 | Environment variables | `LUMO_ORG`, `LUMO_BASE_URL`, `LUMO_API_KEY` |
+| 2 | Environment variables | `LUMOAUTH_ORG_ID`, `LUMOAUTH_URL`, `LUMOAUTH_API_KEY` |
 | 3 | Config file | `~/.lumoauth/config.yaml` |
 | 4 (fallback) | Active profile | `~/.lumoauth/credentials.yaml` (from `lumo login`) |
 
-The output format comes from `-o`, then `LUMO_OUTPUT_FORMAT`, then `format` in the config file. See [Output formats](#output-formats).
+The output format comes from `-o`, then `LUMOAUTH_OUTPUT_FORMAT`, then `format` in the config file. See [Output formats](#output-formats).
 
 `lumo` chooses the **credential** separately:
 
@@ -424,10 +429,10 @@ Every command has the form `lumo <resource> <verb>`. For the full list, run `lum
 ### Global flags
 
 ```
---api-key string    Organization API key lmk_… (overrides LUMO_API_KEY)
---org string        Organization slug (overrides LUMO_ORG and the active profile; --org-id still accepted)
---base-url string   Base URL (overrides LUMO_BASE_URL)
---profile string    Named credentials profile (overrides LUMO_PROFILE and current_profile)
+--api-key string    Organization API key lmk_… (overrides LUMOAUTH_API_KEY)
+--org string        Organization slug (overrides LUMOAUTH_ORG_ID and the active profile; --org-id still accepted)
+--base-url string   Base URL (overrides LUMOAUTH_URL)
+--profile string    Named credentials profile (overrides LUMOAUTH_PROFILE and current_profile)
 -o, --output string Output format: table, json, yaml (default: table in a terminal, json when piped)
 --insecure          Skip TLS verification (local dev only)
 -q, --quiet         Suppress non-essential output
@@ -526,6 +531,7 @@ lumo init --framework next [--dir ./my-app] [--org acme-corp] [--client-id lumo_
 lumo init --framework express
 lumo init --framework fastapi
 lumo init --framework go
+lumo init --framework agent
 ```
 
 `lumo init` creates a small project that already works with your organization. Its `.env` file has the organization slug and the base URL that the other commands use (see [Configuration precedence](#configuration-precedence)). With `--client-id`, it also has the OAuth client ID.
@@ -535,9 +541,10 @@ lumo init --framework go
 | `next` | Next.js 16 (App Router) and `@lumoauth/nextjs`, with `<SignIn />` and `<UserButton />` in place |
 | `express` | Express and the `@lumoauth/express` middleware, with a session cookie and a `requireAuth` example |
 | `fastapi` | FastAPI and the `lumoauth.fastapi` router, with a `get_current_user` dependency |
-| `go` | Go (chi) and the `lumo-auth-go` middleware, with an encrypted session cookie and a `RequireAuth` example |
+| `go` | Go (chi) and the `lumo-auth-go` middleware (`github.com/lumoauth/lumo-auth-go/v2`), with an encrypted session cookie and a `RequireAuth` example |
+| `agent` | A Python agent with no stored secret. It signs in with the key of `lumo agents enroll`, asks LumoAuth about two actions, and ends at the one that LumoAuth refuses |
 
-The project installs the SDK from its public registry: npm, PyPI or the Go proxy. To work on the SDK itself, pass `--sdk-path` or set `LUMO_SDK_PATH`. Point it at a LumoAuth source checkout, the folder that holds `sdk-js`, `sdk-python` and `sdk-go`. The project then installs the SDK from those local sources.
+The project installs the SDK from its public registry: npm, PyPI or the Go proxy. To work on the SDK itself, pass `--sdk-path` or set `LUMOAUTH_SDK_PATH`. Point it at a LumoAuth source checkout, the folder that holds `sdk-js`, `sdk-python` and `sdk-go`. The project then installs the SDK from those local sources.
 
 `lumo init` does not change existing files unless you pass `--force`.
 
@@ -606,7 +613,7 @@ lumo mfa coverage -o json
 lumo social list
 lumo social get <id>
 lumo social create --provider google --client-id <id> --client-secret <secret> [--name "Google"] [--scopes openid,profile,email] [--enable]
-lumo social delete <id>
+lumo social delete <id> [--yes]
 ```
 
 `social create` adds the provider in the disabled state. Pass `--enable` to show it on the sign-in page at once. Without `--name`, the display name is the provider type with a capital letter, such as `Google`. Without `--scopes`, LumoAuth asks the provider for `openid`, `profile` and `email`.
@@ -622,7 +629,7 @@ lumo users list [--search "john"] [--role admin] [--blocked] [--page 1] [--limit
 lumo users get <user-id-or-email>
 lumo users create --email user@example.com [--name "John Doe"] [--password pw] [--roles admin,editor]
 lumo users update <id> [--name "New Name"] [--email new@email.com] [--mfa-challenge <id>]
-lumo users delete <id>
+lumo users delete <id> [--yes]
 lumo users block <id>
 lumo users unblock <id>
 lumo users set-password <id> --password "newpassword" [--mfa-challenge <id>]
@@ -683,7 +690,7 @@ lumo roles list
 lumo roles get <id-or-slug>
 lumo roles create --name "Editor" [--slug editor] [--description "..."] [--permissions doc.edit,doc.view]   # without --slug the slug comes from the name
 lumo roles update <id> [--name "New Name"] [--permissions p1,p2]
-lumo roles delete <id>
+lumo roles delete <id> [--yes]
 ```
 
 `--permissions` replaces all the permissions of the role. LumoAuth keeps each permission of the role that you cannot grant yourself. A slug that does not exist, or a permission that the role does not hold yet and that you cannot grant, refuses the whole change: nothing is changed, and `lumo` prints the reason. On `roles create`, the same refusal means that no role is created.
@@ -695,7 +702,7 @@ lumo groups list [--search "engineering"]
 lumo groups get <id-or-slug>
 lumo groups create --name "Engineering" [--description "..."]
 lumo groups update <id> [--name "New Name"]
-lumo groups delete <id>
+lumo groups delete <id> [--yes]
 
 lumo groups members list <group-id>
 lumo groups members add <group-id> --users user1,user2
@@ -716,7 +723,7 @@ lumo permissions list
 lumo permissions get <id-or-slug>
 lumo permissions create --slug "document.edit" [--name "Edit Documents"]
 lumo permissions update <id> [--name "New Name"]
-lumo permissions delete <id>
+lumo permissions delete <id> [--yes]
 ```
 
 ### Apps and agents
@@ -730,7 +737,7 @@ lumo apps list [--search "my-app"]
 lumo apps get <client-id>
 lumo apps create --name "My App" [--type web|spa|native|m2m] [--redirect-uris http://localhost:3000/callback]
 lumo apps update <id> [--name "Updated App"]
-lumo apps delete <id>
+lumo apps delete <id> [--yes]
 lumo apps rotate-secret <id>
 ```
 
@@ -741,9 +748,21 @@ lumo apps rotate-secret <id>
 ```bash
 lumo agents list [--search "assistant"]
 lumo agents get <agent-id>
-lumo agents create --name "My Agent" [--type api_key] [--capabilities read_data,write_data] [--key-expires-in-days 90]
+lumo agents enroll --name "My Agent" --capabilities documents:read       # an identity on this machine, no stored secret
+lumo agents enrollments                                                  # the agents that are enrolled on this machine
+lumo agents enrollments delete <agent-id> [--yes]
+lumo agents create --name "My Agent" [--capabilities documents:read]     # without --type: the same as enroll
+lumo agents create --name "Release bot" --type workload --workload-provider github \
+  --workload-identity "github:$GITHUB_REPOSITORY:$GITHUB_REF"            # CI: workload identity, nothing stored
+lumo agents create --name "My Agent" --type api_key [--key-expires-in-days 90]
+lumo agents budget show|set|clear <agent-id>                             # limits on calls, tokens and cost
 lumo agents update <id> [--name "Updated Agent"] [--key-expires-in-days 90]
-lumo agents delete <id>
+lumo agents delete <id> [--yes]
+lumo agents stops list [--agent <agent-id>]                              # the stops of agents, newest first
+lumo agents stops show <stop-id>                                         # the containment report of one stop
+lumo agents stops rules show                                             # the automatic stop rules
+lumo agents stops rules set <rule> [--threshold 15] [--response alert|suspend] [--enabled=false]
+lumo agents kill-switch test [--last]                                    # prove the stop on a test agent
 lumo agents suspend <id>      # status suspended (the API's POST /agents/{id}/disable)
 lumo agents deactivate <id>   # status inactive (POST /agents/{id}/deactivate)
 lumo agents enable <id>       # back to active (alias: activate)
@@ -751,7 +770,11 @@ lumo agents rotate-credentials <id> [--key-expires-in-days 90 | --key-expires-at
 lumo agents token <id> [--ttl 3600] [--scopes a,b] [--resource https://mcp.example.com/mcp]   # get a bearer token for a test
 ```
 
-`--type` is the identity type: `api_key` (the default), `client_secret`, `workload`, `aauth`, `private_key_jwt` or `custom`.
+`agents enroll` gives an agent an identity without an API key or a client secret. The machine creates a key pair. The command prints a link, a code and the fingerprint of the key. A person who is signed in to the organization opens the link, compares the fingerprint and approves. The private key stays in a file under `~/.lumoauth/agents/` that only your account can read, and `lumo` never prints it. The tokens of an enrolled agent are bound to a key (DPoP).
+
+`agents create` without `--type` does the same. In a script, where nobody can approve a code, it stops and prints the command for workload identity. A stored secret is created only when you name it: `--type api_key` or `--type client_secret`. The other identity types are `workload`, `aauth`, `private_key_jwt` and `custom`.
+
+`agents stops show` prints what a stop ended, where it holds, and until when a token of the agent can still be accepted. It exits with status 1 when LumoAuth admitted a request of the agent after the stop. `agents kill-switch test` runs the stop on a test agent that LumoAuth creates and deletes, and it exits with status 1 when a step fails.
 
 `suspend` and `deactivate` both switch the agent off at once and revoke every live credential, token and grant of it. They record a different status: `suspend` sets `suspended` (stop an agent now, for example during an incident), `deactivate` sets `inactive` (take an agent out of use, as the dormancy rule does). `enable` brings either back. `lumo agents disable` is deprecated: it deactivates (status `inactive`), while the API's `/disable` route suspends.
 
@@ -763,7 +786,7 @@ Set the lifetime of the agent's API key with one of three flags:
 
 The effect of the flag depends on the command:
 
-- On `create`, it sets the lifetime of the new agent's key. Without a flag, the key expires after 180 days.
+- On `create --type api_key`, it sets the lifetime of the new agent's key. Without a flag, the key expires after 180 days.
 - On `update`, it changes the lifetime of the current key.
 - On `rotate-credentials`, it sets the lifetime of the new key. Without a flag, the new key keeps the current expiry date. If that date is in the past, the new key gets 180 days.
 
@@ -774,25 +797,104 @@ lumo mcp servers                       # list registered MCP servers (transport,
 lumo mcp servers get <server-id>
 lumo mcp servers create --name "Invoices" --resource-uri https://invoices.example.com/mcp \
   [--endpoint-url <url>] [--scopes invoices:read,invoices:refund] [--basic-scopes invoices:read] \
-  [--token-lifetime 3600] [--require-dpop] [--require-pkce=false] [--require-resource-param=false] \
+  [--token-lifetime 600] [--require-dpop] [--require-pkce=false] [--require-resource-param=false] \
   [--transport http_streamable|http_sse|stdio] [--auth-mode oauth|none] \
-  [--tool-authorizer-client <client-id>] [--allowed-client <client-id>]
-lumo mcp servers delete <server-id>
+  [--per-tool-grants=false] [--tool-preset read_everyone|writes_ask|block_destructive|block_admin] [--tool-pinning enforce|record] \
+  [--issue-server-key] [--allowed-client <client-id>]
+lumo mcp servers update <server-id> [--require-dpop] [--allowed-client <client-id>] [--status active|inactive]   # only the flags that you pass change
+lumo mcp servers delete <server-id> [--yes]
+lumo mcp servers key create <server-id>                 # prints the server key once, as export LUMOAUTH_MCP_SERVER_KEY=…
+lumo mcp servers key delete <server-id> [--yes]
+lumo mcp tools list <server-id> [--state waiting] [--definitions]   # the tools that the server reported
+lumo mcp tools approve <server-id> [--tool <name>=<hash>] [--reviewed <file>] [--all --waiting-version <hash>]
+lumo mcp tools kind <server-id> <tool> --kind read|write|execute|external|destructive|admin|default
+lumo mcp grants preset list|apply|remove <server-id> [<preset>...]  # rules for kinds of tools
+lumo mcp doctor <resource-url> [--agent <agent-id>] [--interactive] [--check-expiry] [--json]   # check the authorization from the outside
+lumo mcp grants list|set|remove <server-id> [<agent-id>]   # the tools that an agent may call; 'grants users' for a person
 lumo mcp discovery <server-id>         # print the server's protected resource metadata
 lumo mcp test <server-id> <agent-id> [--protocol-version auto|2026-07-28|2025-11-25|2025-06-18|2025-03-26]   # get an agent token for the server and call it
-lumo mcp check-tool <server-id> <tool> --subject agent:<agent-id> --client-id <server-client>
+lumo mcp check-tool <server-id> <tool> --subject agent:<agent-id> [--no-count]   # asks with LUMOAUTH_MCP_SERVER_KEY
 ```
 
-`mcp test` gets a token with the server's Resource URI as its audience. Then it sends one stateless MCP 2026-07-28 request, `tools/list` by default. The request has the `MCP-Protocol-Version` and `Mcp-Method` headers, and the protocol version in `_meta`. You cannot test a server that requires DPoP this way.
+`mcp test` gets a token with the server's Resource URI as its audience. Then it sends one stateless MCP 2026-07-28 request, `tools/list` by default. The request has the `MCP-Protocol-Version` and `Mcp-Method` headers, and the protocol version in `_meta`.
 
 A server that does not speak 2026-07-28 refuses that request. A server on `@modelcontextprotocol/sdk` 1.x, for example, answers `400 Unsupported protocol version` and lists the versions that it speaks. `mcp test` then takes the newest of those versions that `lumo` speaks too (2025-11-25, 2025-06-18 or 2025-03-26), runs the `initialize` handshake, uses the version that the server answers, and sends the request in the session that the server opened. Pass `--protocol-version <version>` to use one version only.
 
-`mcp check-tool` makes the same check for each tool call as an MCP server does:
+`mcp test` requests the token as the agent. For an agent that was enrolled on this machine it signs the request with the stored key, creates a DPoP key, and sends a proof with the token request and with every MCP request. For an agent with a client secret in `LUMOAUTH_AGENT_CLIENT_SECRET` it does the same. Otherwise the Admin API creates the token. When the server or the agent requires DPoP, the CLI creates a key in memory, asks for a token that is bound to it, and sends a proof of that key with every MCP request. The key exists only for the command and is never stored. `mcp doctor --agent` gets its token in the same way.
 
-1. It gets a client credentials token for the server's own client, with the scope `mcp:authorize`.
-2. It asks LumoAuth whether the subject may call the tool.
+`mcp doctor --interactive` signs you in through the browser. Without `--client-id` it uses the client that your LumoAuth organization publishes for the CLI (`lumoauth_cli_client_id` in the metadata of the authorization server, a Client ID Metadata Document with loopback redirect addresses). It uses that client only when its address belongs to the authorization server itself.
 
-The client secret comes from `--client-secret` or `LUMO_MCP_CLIENT_SECRET`. The command exits with status 0 when LumoAuth allows the call, and with 1 when LumoAuth denies it.
+`mcp doctor` checks an MCP server as a client meets it. It checks the `401` and its `WWW-Authenticate` header, the protected resource metadata, the authorization server, client registration, DPoP, the token, and the calls that the server must refuse. It names the first step that fails with the fix. It exits with status 1 when a check fails, and `--json` prints the same result. The report ends with the clients (Claude Code, Claude.ai connectors, ChatGPT connectors, Cursor, VS Code with Copilot, Windsurf, Codex) and whether the settings of the server fit each one. Every statement about a client names a test or the documentation of the client. The data is in `cmd/mcp_clients.json`.
+
+Per-tool grants, tool approvals and the stop of an agent are applied by the MCP server, which asks LumoAuth with its server key. `mcp servers key create` (or `--issue-server-key` on `create`) prints the key once, as the line `export LUMOAUTH_MCP_SERVER_KEY=…` on standard output. LumoAuth does not show the key again, and the CLI stores it in none of its files. `mcp servers get` and `mcp doctor` print **Not enforced yet** while the server has no key or never asked LumoAuth with it.
+
+`mcp tools approve` approves only what was reviewed. On a terminal it prints every waiting definition and asks, and it shows a character that a person does not see as `[U+XXXX]`. In a script you name the reviewed hashes with `--tool`, a saved list with `--reviewed`, or `--all` with `--waiting-version`. When the server reported another definition in the meantime, nothing is approved.
+
+`mcp tools list` shows two things for each tool: what a call of the tool meets now (`effect`) and the rule of the tool's kind (`rule_effect`). A call meets `withheld` while tool pinning withholds a tool without an approved definition, and `not_grantable` when the name of the tool can never be granted (a name of more than 80 bytes, or with `/`, `:`, `#`, `*` or a control character). Such a tool is never approved: rename it in the MCP server. While per-tool grants are off, the list says that the rules are not applied yet. A tool has one of six kinds (`read`, `write`, `execute`, `external`, `destructive`, `admin`), and `execute`, `external` and `admin` use the rule for `write` until they have a rule of their own. The presets are `read_everyone`, `writes_ask`, `block_destructive` and `block_admin`.
+
+`mcp check-tool` asks the question that an MCP server asks before it runs a tool. It asks as the server: it signs a short assertion with the server key in `LUMOAUTH_MCP_SERVER_KEY`, and the key itself is never sent. For a tool whose rule is "ask", only an approval token in the header `X-LumoAuth-Jit-Token` of the call counts as an approval. When a limit rule covers the tool, the question counts as one call of the agent; `--no-count` asks without counting. A server that asks with its own OAuth client passes `--client-id`, with the secret in `LUMOAUTH_MCP_CLIENT_SECRET`. The command exits with status 0 when LumoAuth allows the call, and with 1 when LumoAuth denies it.
+
+A command that deletes something or lowers a protection asks first on a terminal and needs `--yes` in a script. This holds for every `delete` command of the CLI, for `lumo api DELETE <path>`, for `mcp servers key delete`, and for the changes of `mcp servers update`, `mcp tools kind`, `mcp grants preset` and `agents stops rules set` that let more through.
+
+#### `approvals` — Requests that wait for a person
+
+```bash
+lumo approvals list
+lumo approvals show <request-id>
+lumo approvals approve <request-id> [--ttl 900] [--notes "Checked with the ticket owner"] [--agent-message "Approved for one run"]
+lumo approvals deny <request-id> [--reason "Outside the change window"]
+lumo jit task evaluate <task-id>       # run the access evaluation of a task now
+```
+
+A review is the decision of a person. These commands need a sign-in with the scope `jit:approve` (`lumo login --scope openid,profile,email,jit:approve`), and an API key is not accepted. The owner of an agent cannot approve the requests of that agent.
+
+`approvals list` shows every waiting request of the agents that you may see, with the column **You can decide**: `yes`, or `no` with the reason (`can_decide`, `reason` and `reason_description` in JSON). `approve` and `deny` read the request first and send nothing when LumoAuth says that it would refuse your decision. LumoAuth checks again when a decision arrives. For a request that no longer waits, the commands say whether it was approved, denied, used or revoked, or whether it expired.
+
+#### `limits` — Limits on agent actions
+
+```bash
+lumo limits list [--agent <agent-id>]
+lumo limits show <limit-id>
+lumo limits set --action payments:refund --max-count 10 --window hour                    # at most 10 refunds per hour per agent
+lumo limits set --action payments:refund --max-amount 500.00 --currency USD --window day
+lumo limits set --mcp-server <server-id> [--tool <tool>] --max-count 30 --window hour    # tool calls on an MCP server
+lumo limits set <limit-id> [--max-count 5] [--on-exceed deny|review] [--disable] [--yes]  # change the named fields
+lumo limits remove <limit-id> [--yes]
+```
+
+A limit rule says how often an agent may do an action in one window, how much the amounts may add up to, or both. `limits set` with a limit id prints the old and the new value of each changed field. A change that lets agents do more (a higher or removed ceiling, a shorter window, a rule that is switched off, `review` in place of `deny`) is marked `WEAKER`, asks first on a terminal and needs `--yes` in a script.
+
+#### `records` — Signed action records
+
+```bash
+lumo records list [--agent <agent-id>] [--event ask] [--result denied] [--task <task-id>] [--trace <trace-id>] [--grant-id approval:57] [--limit 50]
+lumo records show <record-id>
+lumo records export --task <task-id> --file action-records.json    # or --trace <trace-id>
+lumo records verify action-records.json [--keys action-record-keys.json] [--json]
+```
+
+`records list --grant-id` gives every record of one approval or of one just-in-time request: the request, the answer of the person, each use that the agent redeemed (`grant.redeem`) and the reported tool calls. The record of a request keeps the result `pending`; the list shows the answer that was recorded later after an arrow (`pending -> approved`), and JSON has it as `outcome`.
+
+`records verify` checks an export on your own computer and needs no sign-in. It checks the signature of the manifest and of every record, that each record names the record before it, and that the file holds exactly the signed set. It never uses the keys inside the file: it reads the published keys of your organization, or the JWK Set file of `--keys`, and then it uses no network. It exits with status 1 on any problem and names the first record that fails.
+
+#### `tether` — Lumo Tether
+
+```bash
+lumo tether mode                                 # record or enforce, with the reason
+lumo tether devices list [--status pending] [--search <text>]
+lumo tether devices show|approve|revoke <device-id>
+lumo tether devices inventory <device-id> [--changes]   # the files that steer the coding agents on a computer
+lumo tether rules show
+lumo tether rules set --file rules.json          # replaces the whole rule set; '-' reads standard input
+lumo tether enrollment-tokens list
+lumo tether enrollment-tokens create --name "Engineering laptops" [--expires-in-days 14] [--max-uses 50]
+lumo tether enrollment-tokens revoke <token-id>
+lumo tether settings show
+lumo tether sessions list [--person <email>] [--computer <device-id>] [--repo <name>] [--tool <tool>] [--from <date>] [--to <date>]
+lumo tether events list [--session <session-id>] [--outcome blocked|would_block|would_ask|asked]
+```
+
+Lumo Tether records on every plan. `tether mode` says whether the rules of your organization block (`enforce`) or only record (`record`), and what would change the mode. A rule has the effect `allow`, `deny` or `ask`. The value of a new enrollment token is shown once. `tether rules set` checks the file before it sends anything, and the output of `tether rules show -o json` goes back in unchanged.
 
 #### Sessions & tokens
 
@@ -818,7 +920,7 @@ lumo webhooks list
 lumo webhooks get <id>
 lumo webhooks create --url https://example.com/hook --events user.created,user.login
 lumo webhooks update <id> [--url "..." --rotate-secret] [--events e1,e2]
-lumo webhooks delete <id>
+lumo webhooks delete <id> [--yes]
 lumo webhooks test <id>                # send one webhook.test event now; exit code 1 when the receiver does not answer 2xx
 
 lumo webhooks deliveries list <webhook-id> [--status pending|success|failed|dead_lettered] [--limit 50]
@@ -874,6 +976,7 @@ lumo api GET /orgs/<org>/api/v1/.well-known/openid-configuration   # absolute AP
 lumo api GET /api/v1/authz/check                                   # global API
 lumo api --raw GET /healthz                                        # relative to the base URL
 lumo api GET /audit-logs/export -Q format=csv > audit.csv          # a body that is not JSON is printed unchanged
+lumo api DELETE /roles/editor --yes                                # a DELETE asks first on a terminal; a script passes --yes
 ```
 
 `lumo api` prints a JSON body in the output format that you chose. A body that is not JSON, such as a CSV export, is printed unchanged in every format.
@@ -890,7 +993,7 @@ lumo users list | jq '.data[].email'    # JSON, because the output goes to a pip
 lumo users list -o table | less        # -o table keeps the table in a pipe
 ```
 
-Without `-o`, `lumo` prints a table in a terminal and JSON when the output goes to a pipe or a file. `LUMO_OUTPUT_FORMAT` and `format` in the config file set another default. A default of `table` still gives JSON in a pipe; only `-o table` forces a table there.
+Without `-o`, `lumo` prints a table in a terminal and JSON when the output goes to a pipe or a file. `LUMOAUTH_OUTPUT_FORMAT` and `format` in the config file set another default. A default of `table` still gives JSON in a pipe; only `-o table` forces a table there.
 
 ## Use lumo from a coding agent
 
@@ -920,7 +1023,7 @@ Without `-o`, `lumo` prints a table in a terminal and JSON when the output goes 
 You have access to the LumoAuth CLI (`lumo`). Use it to manage users, roles,
 and permissions for the organization. Authenticate ONE of these ways:
 
-  - LUMO_API_KEY + LUMO_ORG env vars (CI / scripted), OR
+  - LUMOAUTH_API_KEY + LUMOAUTH_ORG_ID env vars (CI / scripted), OR
   - `lumo login --org <slug>` once at the start (interactive).
 
 Run `lumo doctor -o json` first; if "ok" is false, fix the failing check's hint.
@@ -942,7 +1045,7 @@ it names the missing scope and how to get it.
 # Start a sandbox organization for a pull request and add test data
 SLUG=$(lumo dev start --name pr-1234 -o json | jq -r '.data.slug')
 lumo --org "$SLUG" users create --email demo@example.com --name "Demo"
-lumo --org "$SLUG" agents create --name "PR Bot"
+lumo --org "$SLUG" agents create --name "PR Bot" --type api_key --key-expires-in-days 1
 echo "Sandbox $SLUG ready"
 ```
 
@@ -950,15 +1053,20 @@ echo "Sandbox $SLUG ready"
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `LUMO_API_KEY` | Organization API key (`lmk_...`) | — |
-| `LUMO_ORG` | Organization slug (`LUMO_ORG_ID` still accepted) | organization of the active profile |
-| `LUMO_BASE_URL` | LumoAuth server URL | `https://app.lumoauth.dev` (US) |
-| `LUMO_PROFILE` | Named credentials profile | `current_profile` from credentials.yaml |
-| `LUMO_OUTPUT_FORMAT` | Default output format (`table`, `json` or `yaml`) | table in a terminal, JSON in a pipe |
-| `LUMO_INSECURE` | Skip TLS verification (`true`/`1`) | `false` |
-| `LUMO_CONFIG_DIR` | Custom config folder | `~/.lumoauth` |
-| `LUMO_MCP_CLIENT_SECRET` | Client secret of the MCP server for `lumo mcp check-tool` | — |
-| `LUMO_SDK_PATH` | Local SDK sources for `lumo init` | — |
+| `LUMOAUTH_API_KEY` | Organization API key (`lmk_...`) | — |
+| `LUMOAUTH_ORG_ID` | Organization slug | organization of the active profile |
+| `LUMOAUTH_URL` | LumoAuth server URL | `https://app.lumoauth.dev` (US) |
+| `LUMOAUTH_PROFILE` | Named credentials profile | `current_profile` from credentials.yaml |
+| `LUMOAUTH_OUTPUT_FORMAT` | Default output format (`table`, `json` or `yaml`) | table in a terminal, JSON in a pipe |
+| `LUMOAUTH_INSECURE` | Skip TLS verification (`true`/`1`) | `false` |
+| `LUMOAUTH_HOME` | Folder of LumoAuth's files on the machine: the credentials of `lumo` and the enrollments of agents | `~/.lumoauth` |
+| `LUMOAUTH_AGENT_PROFILE` | Name under which `lumo agents enroll` stores an enrollment | `default` |
+| `LUMOAUTH_AGENT_CLIENT_SECRET` | Client secret of an agent, for `lumo mcp test` and `lumo mcp doctor --agent` | — |
+| `LUMOAUTH_MCP_SERVER_KEY` | Server key of the MCP server (`lmsk_…`), with which `lumo mcp check-tool` asks as the server. The CLI only reads it and never stores it | — |
+| `LUMOAUTH_MCP_CLIENT_SECRET` | Client secret of the MCP server's own OAuth client, for `lumo mcp check-tool --client-id` | — |
+| `LUMOAUTH_SDK_PATH` | Local SDK sources for `lumo init` | — |
+
+These are the names that the LumoAuth SDKs read. The names of earlier releases are still read when the standard name is not set: `LUMO_API_KEY`, `LUMO_ORG`, `LUMO_ORG_ID`, `LUMO_BASE_URL`, `LUMO_PROFILE`, `LUMO_OUTPUT_FORMAT`, `LUMO_INSECURE`, `LUMO_CONFIG_DIR`, `LUMO_MCP_CLIENT_SECRET` and `LUMO_SDK_PATH`.
 
 ## API scopes
 
@@ -1001,9 +1109,16 @@ LumoAuth checks scopes for each resource and refuses a call when a scope is miss
 | `dev start/list/stop` | `admin:settings:read` (list), `admin:settings:write` (start/stop) |
 | `migrate auth0` | `admin:users:write` |
 | `mcp servers [list]/get`, `mcp discovery` | `admin:agents:read` |
-| `mcp servers create/delete` | `admin:agents:write` |
+| `mcp servers create/update/delete`, `mcp servers key create/delete` | `admin:agents:write` |
+| `mcp tools list`, `mcp grants list`, `mcp grants preset list` | `admin:agents:read` |
+| `mcp tools approve/kind`, `mcp grants set/remove`, `mcp grants preset apply/remove` | `admin:agents:read`, `admin:agents:write` |
+| `limits list/show`, `agents budget show`, `agents stops list/show`, `agents stops rules show` | `admin:agents:read` |
+| `limits set/remove`, `agents budget set/clear`, `agents stops rules set`, `agents kill-switch test` | `admin:agents:read`, `admin:agents:write` |
+| `records list/show/export` | `admin:audit:read` (`records verify` needs no sign-in) |
+| `tether` (read) / `tether` (change) | `admin:tether:read` / `admin:tether:read`, `admin:tether:write` |
+| `approvals`, `jit task evaluate` | `jit:approve`, in a sign-in with `lumo login`. An API key is not accepted |
 | `mcp test` | `admin:agents:read`, `admin:agents:write` (`test` gets a token) |
-| `mcp check-tool` | None: it uses the MCP server's own client credentials (`mcp:authorize`) |
+| `mcp check-tool` | None: it uses the server key in `LUMOAUTH_MCP_SERVER_KEY`, or the MCP server's own client credentials (`mcp:authorize`) |
 | `doctor` | any scope that can read the organization (`admin`, `admin:settings:read`) |
 
 ## Troubleshooting
@@ -1095,9 +1210,14 @@ cli/
 │   │   ├── next/
 │   │   ├── express/
 │   │   ├── fastapi/
-│   │   └── go/
+│   │   ├── go/
+│   │   └── agent/
 │   ├── config.go                      # `lumo config init/show/set`
 │   ├── users.go, roles.go, groups.go, apps.go, agents.go, mcp.go, …
+│   ├── agents_enroll.go               # `lumo agents enroll`, `lumo agents enrollments`
+│   ├── mcp_doctor.go, mcp_doctor_run.go   # `lumo mcp doctor`
+│   ├── mcp_clients.json               # Facts about MCP clients, each with its source and date
+│   ├── approvals.go, mcp_grants.go, agents_budget.go, tether.go
 │   ├── migrate.go                     # `lumo migrate auth0`
 │   ├── route_drift_test.go            # Admin API paths vs the OpenAPI spec
 │   └── api.go                         # Raw API passthrough

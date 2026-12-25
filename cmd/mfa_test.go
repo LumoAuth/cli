@@ -47,7 +47,11 @@ func resetCommandFlags(c *cobra.Command) {
 // server that answers every request with status/response and records it.
 func runAgainstFakeServer(t *testing.T, status int, response string, args ...string) (string, []recordedRequest, error) {
 	t.Helper()
-	t.Setenv("LUMO_CONFIG_DIR", t.TempDir())
+	// One scratch directory under both names: the CLI's own files follow the
+	// old name too, and the store of enrolled agents reads LUMOAUTH_HOME only.
+	scratch := t.TempDir()
+	t.Setenv("LUMO_CONFIG_DIR", scratch)
+	t.Setenv("LUMOAUTH_HOME", scratch)
 	t.Setenv(config.EnvProfile, "")
 	config.SetProfileOverride("")
 

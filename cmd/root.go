@@ -52,7 +52,7 @@ Get started:
 Credentials (both are stateless: no cookie, sent on every call):
   • lumo login      a per-user token that carries the 'admin' scope by default;
                     narrow it with --scope for least privilege.
-  • API key         LUMO_API_KEY / --api-key / 'lumo config set api_key' for
+  • API key         LUMOAUTH_API_KEY / --api-key / 'lumo config set api_key' for
                     CI and scripts. Keys are checked per resource: a key with
                     admin:users:read can list users and nothing else.
 
@@ -65,7 +65,7 @@ Exit codes: 0 ok · 1 error · 2 auth · 3 not found · 4 invalid input · 5 rat
 	SilenceErrors: true,
 	// PersistentPreRun runs after flag parsing for every subcommand — the
 	// earliest point where the --profile flag value is known. The config
-	// package resolves the active profile as flag > LUMO_PROFILE env >
+	// package resolves the active profile as flag > LUMOAUTH_PROFILE env >
 	// current_profile in ~/.lumoauth/credentials.yaml.
 	PersistentPreRun: func(cmd *cobra.Command, args []string) {
 		config.SetProfileOverride(flagProfile)
@@ -142,13 +142,13 @@ func exitCode(err error) int {
 
 func init() {
 	pf := rootCmd.PersistentFlags()
-	pf.StringVar(&flagAPIKey, "api-key", "", "Organization API key lmk_… (overrides LUMO_API_KEY)")
-	pf.StringVar(&flagOrgID, "org", "", "Organization slug (overrides LUMO_ORG and the active profile)")
+	pf.StringVar(&flagAPIKey, "api-key", "", "Organization API key lmk_… (overrides LUMOAUTH_API_KEY)")
+	pf.StringVar(&flagOrgID, "org", "", "Organization slug (overrides LUMOAUTH_ORG_ID and the active profile)")
 	// Kept for existing scripts; --org is the documented spelling.
 	pf.StringVar(&flagOrgID, "org-id", "", "Alias of --org")
 	_ = pf.MarkHidden("org-id")
-	pf.StringVar(&flagBaseURL, "base-url", "", "Base URL (overrides LUMO_BASE_URL)")
-	pf.StringVar(&flagProfile, "profile", "", "Named credentials profile (overrides LUMO_PROFILE and current_profile)")
+	pf.StringVar(&flagBaseURL, "base-url", "", "Base URL (overrides LUMOAUTH_URL)")
+	pf.StringVar(&flagProfile, "profile", "", "Named credentials profile (overrides LUMOAUTH_PROFILE and current_profile)")
 	pf.StringVarP(&flagFormat, "output", "o", "", "Output format: table, json, yaml (default: table in a terminal, json when piped)")
 	pf.BoolVar(&flagInsecure, "insecure", false, "Skip TLS certificate verification (local dev only)")
 	pf.BoolVarP(&flagQuiet, "quiet", "q", false, "Suppress non-essential output")
@@ -184,16 +184,16 @@ func getClient() (*client.Client, error) {
 // getPrinter returns an output printer for the current format settings.
 func getPrinter() *output.Printer {
 	fileFormat := ""
-	if flagFormat == "" && os.Getenv("LUMO_OUTPUT_FORMAT") == "" {
+	if flagFormat == "" && config.Env(config.EnvOutputFormat) == "" {
 		if fc, _ := config.LoadFromFile(); fc != nil {
 			fileFormat = fc.Format
 		}
 	}
-	return output.NewPrinter(resolveOutputFormat(flagFormat, os.Getenv("LUMO_OUTPUT_FORMAT"), fileFormat), flagQuiet)
+	return output.NewPrinter(resolveOutputFormat(flagFormat, config.Env(config.EnvOutputFormat), fileFormat), flagQuiet)
 }
 
 // resolveOutputFormat picks the output format: the -o flag, then
-// LUMO_OUTPUT_FORMAT, then `format` in config.yaml. Only the flag can force
+// LUMOAUTH_OUTPUT_FORMAT, then `format` in config.yaml. Only the flag can force
 // a table into a pipe: "table" from the environment or the config file (which
 // `lumo config init` writes) is the default, so it still becomes JSON when
 // stdout is not a terminal. An empty result means "auto".
