@@ -492,6 +492,12 @@ func (c *Client) Get(path string, query url.Values) (json.RawMessage, error) {
 	return c.do("GET", withQuery(c.AdminURL(path), query), nil)
 }
 
+// GetWithHeader is Get for an endpoint that says something about the body in
+// a response header, such as a file download.
+func (c *Client) GetWithHeader(path string, query url.Values) (json.RawMessage, http.Header, error) {
+	return c.doWithHeader("GET", withQuery(c.AdminURL(path), query), nil)
+}
+
 // Post performs a POST request to an Admin API endpoint.
 func (c *Client) Post(path string, body interface{}) (json.RawMessage, error) {
 	return c.do("POST", c.AdminURL(path), body)
@@ -572,18 +578,23 @@ func withQuery(fullURL string, query url.Values) string {
 }
 
 func (c *Client) do(method, fullURL string, body interface{}) (json.RawMessage, error) {
+	respBody, _, err := c.doWithHeader(method, fullURL, body)
+	return respBody, err
+}
+
+func (c *Client) doWithHeader(method, fullURL string, body interface{}) (json.RawMessage, http.Header, error) {
 	var payload []byte
 	if body != nil {
 		data, err := json.Marshal(body)
 		if err != nil {
-			return nil, fmt.Errorf("failed to marshal request body: %w", err)
+			return nil, nil, fmt.Errorf("failed to marshal request body: %w", err)
 		}
 		payload = data
 	}
 
 	resp, respBody, err := c.send(method, fullURL, payload)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// One transparent retry: a token the server no longer accepts (revoked
@@ -592,15 +603,15 @@ func (c *Client) do(method, fullURL string, body interface{}) (json.RawMessage, 
 		if refreshErr := c.creds.ForceRefresh(c.cfg.Insecure); refreshErr == nil {
 			resp, respBody, err = c.send(method, fullURL, payload)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 	}
 
 	if resp.StatusCode >= 400 {
-		return nil, c.apiError(resp.StatusCode, method, fullURL, respBody)
+		return nil, nil, c.apiError(resp.StatusCode, method, fullURL, respBody)
 	}
-	return json.RawMessage(respBody), nil
+	return json.RawMessage(respBody), resp.Header, nil
 }
 
 func (c *Client) send(method, fullURL string, payload []byte) (*http.Response, []byte, error) {

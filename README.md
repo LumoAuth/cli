@@ -212,7 +212,7 @@ Expand-Archive lumo.zip -DestinationPath "$env:LOCALAPPDATA\Programs\lumo"
 You need Go 1.22 or later. Go builds `lumo` for your platform, including platforms without a release archive, such as Windows on Arm.
 
 ```bash
-go install github.com/lumoauth/cli@latest          # latest release
+go install github.com/lumoauth/cli@latest          # release 1.2.0: Go refuses later tags until the module path has their major version
 go install github.com/lumoauth/cli@v1.1.0          # a specific version
 ```
 
@@ -541,7 +541,7 @@ lumo init --framework agent
 | `next` | Next.js 16 (App Router) and `@lumoauth/nextjs`, with `<SignIn />` and `<UserButton />` in place |
 | `express` | Express and the `@lumoauth/express` middleware, with a session cookie and a `requireAuth` example |
 | `fastapi` | FastAPI and the `lumoauth.fastapi` router, with a `get_current_user` dependency |
-| `go` | Go (chi) and the `lumo-auth-go` middleware (`github.com/lumoauth/lumo-auth-go/v2`), with an encrypted session cookie and a `RequireAuth` example |
+| `go` | Go (chi) and the `lumo-auth-go` middleware (`github.com/lumoauth/lumo-auth-go/v3`), with an encrypted session cookie and a `RequireAuth` example |
 | `agent` | A Python agent with no stored secret. It signs in with the key of `lumo agents enroll`, asks LumoAuth about two actions, and ends at the one that LumoAuth refuses |
 
 The project installs the SDK from its public registry: npm, PyPI or the Go proxy. To work on the SDK itself, pass `--sdk-path` or set `LUMOAUTH_SDK_PATH`. Point it at a LumoAuth source checkout, the folder that holds `sdk-js`, `sdk-python` and `sdk-go`. The project then installs the SDK from those local sources.
@@ -942,9 +942,9 @@ lumo logs stats [--from 2025-01-01] [--to 2025-12-31]
 lumo logs export [--export-format csv|json] [the same filters as logs list]
 ```
 
-`--event-type` takes an event type such as `user.created` or `agent.tool_call.reported`. `--action` takes the entry's action, a short verb that LumoAuth derives from the event type (`login`, `create`, `update`, `delete`, `grant`, `revoke`, …). Many event types have no action, so filter them with `--event-type`; `lumo` refuses an event type given to `--action`. `--status` is the result of the event: `success`, `failure`, `pending` or `partial`. `--user` takes the ID of the actor: the user, agent or API key that did it. `--target` takes the ID of the user or resource that the event is about. A failed sign-in has no actor, and the person is its target, so find a person's failed sign-ins with `lumo logs list --event-type login.failed --target <user-id>`. `--search` finds text in the event type, message, error message, actor, target name, client id or trace ID (case-sensitive). `--trace-id` finds the entries that the requests of one W3C trace wrote: pass the 32 hex characters of the trace ID or a whole `traceparent` value. The table shows the target too.
+`--event-type` takes an event type such as `user.created` or `agent.tool_call.reported`. `--action` takes the entry's action, a short verb that LumoAuth derives from the event type (`login`, `create`, `update`, `delete`, `grant`, `revoke`, …). Many event types have no action, so filter them with `--event-type`; `lumo` refuses an event type given to `--action`. `--status` is the result of the event: `success`, `failure`, `pending` or `partial`. `--user` takes the ID of the actor: the user, agent or API key that did it. `--target` takes the ID of the user or resource that the event is about. A failed sign-in has no actor, and the person is its target, so find a person's failed sign-ins with `lumo logs list --event-type login.failed --target <user-id>`. `--search` finds text in the event type, message, error message, actor, target name, client id or trace ID, and letter case does not matter. `--trace-id` finds the entries that the requests of one W3C trace wrote: pass the 32 hex characters of the trace ID or a whole `traceparent` value. The table shows the target too.
 
-`logs export` prints the file to standard output. Redirect it to save it: `lumo logs export --export-format csv > audit.csv`.
+`logs export` prints the file to standard output. Redirect it to save it: `lumo logs export --export-format csv > audit.csv`. One export holds at most 10,000 entries, the newest first. When more match, `lumo` says so on standard error: export shorter periods with `--from` and `--to`.
 
 ### Migration
 

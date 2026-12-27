@@ -33,7 +33,8 @@ var migrateAuth0Cmd = &cobra.Command{
 	Short: "Import users from an Auth0 bulk export",
 	Long: `Reads an Auth0 bulk-user-import JSON file and creates each user in the
 current LumoAuth organization via the Admin API. Skips users whose email
-already exists (409 from the API). Designed to be re-runnable.
+already exists. Any other refusal counts as failed, with the reason that
+the API gives. Designed to be re-runnable.
 
 Auth0 export format reference:
   https://auth0.com/docs/manage-users/user-migration/bulk-user-imports#users-import-schema
@@ -359,10 +360,14 @@ func importOne(hc *http.Client, usersURL, auth string, u auth0User, dryRun, send
 			result.Reset, result.ResetMessage = sendMigrationReset(hc, usersURL, auth, respBody)
 		}
 		return result
-	case 409:
-		return migrateResult{Email: u.Email, Status: "skipped", Code: 409, Message: "already exists"}
 	default:
-		return migrateResult{Email: u.Email, Status: "failed", Code: status, Message: migrateErrorMessage(respBody)}
+		message := migrateErrorMessage(respBody)
+		// The API answers 409 for other refusals too, with the same error
+		// code: only its sentence says that the user is already there.
+		if status == http.StatusConflict && strings.Contains(strings.ToLower(message), "already exists") {
+			return migrateResult{Email: u.Email, Status: "skipped", Code: status, Message: "already exists"}
+		}
+		return migrateResult{Email: u.Email, Status: "failed", Code: status, Message: message}
 	}
 }
 

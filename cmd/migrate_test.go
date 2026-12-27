@@ -54,12 +54,12 @@ func TestImportOneSendsResetForCreatedUser(t *testing.T) {
 }
 
 func TestImportOneSendsNoResetWithoutTheFlagOrForExistingUsers(t *testing.T) {
-	status := http.StatusCreated
+	status, body := http.StatusCreated, `{"data":{"id":"u1"}}`
 	var calls int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		w.WriteHeader(status)
-		_, _ = w.Write([]byte(`{"data":{"id":"u1"}}`))
+		_, _ = w.Write([]byte(body))
 	}))
 	defer srv.Close()
 
@@ -68,10 +68,17 @@ func TestImportOneSendsNoResetWithoutTheFlagOrForExistingUsers(t *testing.T) {
 	}
 
 	// An address that already exists is skipped: its owner may be set up already.
-	status, calls = http.StatusConflict, 0
+	status, body, calls = http.StatusConflict, `{"error":"conflict","message":"A user with this email already exists","status":409}`, 0
 	got := importOne(srv.Client(), srv.URL+"/users", "Bearer tok", auth0User{Email: "a@example.com"}, false, true)
 	if got.Status != "skipped" || got.Reset != "" || calls != 1 {
 		t.Fatalf("existing user: status=%q reset=%q calls=%d", got.Status, got.Reset, calls)
+	}
+
+	// Another conflict created nothing: the row failed, with the reason.
+	body = `{"error":"conflict","message":"Cannot assign role \"admin\"","status":409}`
+	got = importOne(srv.Client(), srv.URL+"/users", "Bearer tok", auth0User{Email: "a@example.com"}, false, true)
+	if got.Status != "failed" || got.Code != http.StatusConflict || got.Message != `Cannot assign role "admin"` {
+		t.Fatalf("other conflict: status=%q code=%d message=%q", got.Status, got.Code, got.Message)
 	}
 
 	// A dry run contacts nothing.

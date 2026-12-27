@@ -355,7 +355,7 @@ func (s *localSDK) rewrite(rel, content string) (string, error) {
 		local := "lumoauth[dpop] @ file://" + filepath.ToSlash(filepath.Join(s.root, "sdk-python"))
 		return strings.Replace(content, registryDep, local, 1), nil
 	case rel == "go.mod" && s.framework == "go":
-		return content + "\nreplace github.com/lumoauth/lumo-auth-go/v2 => " + filepath.ToSlash(filepath.Join(s.root, "sdk-go")) + "\n", nil
+		return content + "\nreplace github.com/lumoauth/lumo-auth-go/v3 => " + filepath.ToSlash(filepath.Join(s.root, "sdk-go")) + "\n", nil
 	}
 	return content, nil
 }

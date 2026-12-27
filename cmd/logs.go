@@ -3,7 +3,9 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 
@@ -34,7 +36,7 @@ const auditFilterHelp = `Filters (all optional, combined with AND):
   --target-type  type of the target, e.g. user
   --search       text in the event type, message, error message, actor id,
                  actor name, target name, client id or trace ID
-                 (case-sensitive)
+                 (letter case does not matter)
   --severity     info, warning or error
   --status       success, failure, pending or partial
   --ip           source address or network (entries store the network)
@@ -193,15 +195,26 @@ holds what the list shows.
 			q.Set("format", v)
 		}
 
-		resp, err := c.Get("/audit-logs/export", q)
+		resp, header, err := c.GetWithHeader("/audit-logs/export", q)
 		if err != nil {
 			return err
 		}
 
-		// Export outputs raw data
+		// Export outputs raw data; the warning goes to stderr, not into the file.
 		fmt.Print(string(resp))
+		warnIfTruncated(header)
 		return nil
 	},
+}
+
+func exportTruncated(header http.Header) bool {
+	return header.Get("X-Export-Truncated") == "true"
+}
+
+func warnIfTruncated(header http.Header) {
+	if exportTruncated(header) {
+		fmt.Fprintln(os.Stderr, "Warning: more than 10,000 entries match. This export holds the newest ones only. Export shorter periods with --from and --to to get the rest.")
+	}
 }
 
 // addAuditFilterFlags adds the filters of the audit log list, shared by
@@ -212,7 +225,7 @@ func addAuditFilterFlags(cmd *cobra.Command) {
 	cmd.Flags().String("user", "", "Filter by the actor (user, agent or API key id); a failed sign-in has no actor: use --target")
 	cmd.Flags().String("target", "", "Filter by the target id: the user or resource that the event is about (a failed sign-in's person)")
 	cmd.Flags().String("target-type", "", "Filter by the type of the target (e.g. user)")
-	cmd.Flags().String("search", "", "Text in the event type, message, error, actor, target name, client id or trace ID (case-sensitive)")
+	cmd.Flags().String("search", "", "Text in the event type, message, error, actor, target name, client id or trace ID (letter case does not matter)")
 	cmd.Flags().String("severity", "", "Filter by severity: info, warning or error")
 	cmd.Flags().String("status", "", "Filter by result: success, failure, pending or partial")
 	cmd.Flags().String("ip", "", "Filter by source address or network")

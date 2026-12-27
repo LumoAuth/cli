@@ -34,7 +34,7 @@ func TestLocalSDKRewrite(t *testing.T) {
 			}},
 			tmpl: "next/package.json", rel: "package.json",
 			want: `"@lumoauth/shared": "file:./vendor/lumoauth-shared-1.0.0.tgz",`,
-			gone: `"@lumoauth/nextjs": "^1.8.1"`,
+			gone: `"@lumoauth/nextjs": "^3.0.0"`,
 		},
 		{
 			name: "express",
@@ -43,7 +43,7 @@ func TestLocalSDKRewrite(t *testing.T) {
 			}},
 			tmpl: "express/package.json", rel: "package.json",
 			want: `"@lumoauth/express": "file:./vendor/lumoauth-express-1.0.0.tgz"`,
-			gone: `"@lumoauth/express": "^1.8.1"`,
+			gone: `"@lumoauth/express": "^3.0.0"`,
 		},
 		{
 			name: "fastapi",
@@ -56,7 +56,7 @@ func TestLocalSDKRewrite(t *testing.T) {
 			name: "go",
 			sdk:  &localSDK{framework: "go", root: "/src/lumo"},
 			tmpl: "go/go.mod.tmpl", rel: "go.mod",
-			want: "replace github.com/lumoauth/lumo-auth-go/v2 => /src/lumo/sdk-go",
+			want: "replace github.com/lumoauth/lumo-auth-go/v3 => /src/lumo/sdk-go",
 		},
 	}
 	for _, tc := range cases {
@@ -81,13 +81,13 @@ func TestLocalSDKRewrite(t *testing.T) {
 func TestTemplatesEndTheLumoAuthSession(t *testing.T) {
 	for path, wants := range map[string][]string{
 		"express/server.js":        {"postLogoutRedirect: `${appUrl.origin}/`", `<a href="/auth/logout">`},
-		"express/package.json":     {`"@lumoauth/express": "^1.8.1"`},
+		"express/package.json":     {`"@lumoauth/express": "^3.0.0"`},
 		"fastapi/main.py":          {`post_logout_redirect=f"{APP_URL}/"`, `<a href="/auth/logout">`},
 		"fastapi/requirements.txt": {"lumoauth[fastapi]>=1.8.0"},
 		"go/main.go.tmpl":          {`PostLogoutRedirect:   appURL + "/"`, `r.Get("/signout", auth.LogoutHandler())`, `r.Post("/signout", auth.LogoutHandler())`},
-		"go/go.mod.tmpl":           {"github.com/lumoauth/lumo-auth-go/v2 v2.0.0"},
-		"go/go.sum":                {"github.com/lumoauth/lumo-auth-go/v2 v2.0.0 h1:", "github.com/lumoauth/lumo-auth-go/v2 v2.0.0/go.mod h1:"},
-		"next/package.json":        {`"@lumoauth/nextjs": "^1.8.1"`, `"next": "^16.`},
+		"go/go.mod.tmpl":           {"github.com/lumoauth/lumo-auth-go/v3 v3.0.0"},
+		"go/go.sum":                {"github.com/lumoauth/lumo-auth-go/v3 v3.0.0 h1:", "github.com/lumoauth/lumo-auth-go/v3 v3.0.0/go.mod h1:"},
+		"next/package.json":        {`"@lumoauth/nextjs": "^3.0.0"`, `"next": "^16.`},
 		"next/app/page.tsx":        {"/register`", "<SignIn signUpUrl={signUpUrl} />"},
 	} {
 		src := mustTemplate(t, path)
