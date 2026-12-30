@@ -7,12 +7,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
+	"github.com/lumoauth/cli/internal/client"
 	"github.com/lumoauth/cli/internal/config"
 	"github.com/spf13/cobra"
 )
@@ -80,6 +83,9 @@ var supportedFrameworks = map[string]string{
 }
 
 func runInit(cmd *cobra.Command, args []string) error {
+	if initFramework == "" && isInteractive() {
+		initFramework = askFramework()
+	}
 	if initFramework == "" {
 		fmt.Fprintln(os.Stderr, "Pick a framework with --framework. Available:")
 		for k, v := range supportedFrameworks {
@@ -114,7 +120,13 @@ func runInit(cmd *cobra.Command, args []string) error {
 		orgID = "your-organization-slug"
 	}
 	clientID := initClientID
-	if clientID == "" {
+	if clientID == "" && initFramework != "agent" && cfg.OrgID != "" {
+		if clientID = starterClientID(cfg); clientID != "" {
+			fmt.Fprintf(os.Stderr, "Using the application 'Starter App' of %s (%s).\n", orgID, clientID)
+		}
+	}
+	clientIDFound := clientID != ""
+	if !clientIDFound {
 		clientID = "replace-with-your-oauth-client-id"
 	}
 	sessionSecret, err := randomHex(32)
@@ -207,7 +219,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 		fmt.Fprintln(os.Stderr, "  LumoAuth SDK: package registry. If the install step cannot find the")
 		fmt.Fprintln(os.Stderr, "  LumoAuth packages, re-run with --sdk-path <lumoauth checkout> --force.")
 	}
-	if initClientID == "" && initFramework != "agent" {
+	if !clientIDFound && initFramework != "agent" {
 		fmt.Fprintln(os.Stderr, "  Set the OAuth client ID in the .env file before signing in (or re-run with --client-id).")
 	}
 	fmt.Fprintln(os.Stderr)
@@ -231,6 +243,56 @@ func runInit(cmd *cobra.Command, args []string) error {
 		fmt.Fprintln(os.Stderr, "  cd "+initDir+" && go mod tidy && go run .")
 	}
 	return nil
+}
+
+// askFramework lets a person at a terminal pick a starter by number or name.
+// An empty answer is the first one.
+func askFramework() string {
+	names := []string{"next", "express", "fastapi", "go", "agent"}
+	fmt.Fprintln(os.Stderr, "What are you building?")
+	for i, name := range names {
+		fmt.Fprintf(os.Stderr, "  %d  %-8s %s\n", i+1, name, supportedFrameworks[name])
+	}
+	answer := strings.TrimSpace(promptString("Number or name [1]: "))
+	if answer == "" {
+		return names[0]
+	}
+	if n, err := strconv.Atoi(answer); err == nil && n >= 1 && n <= len(names) {
+		return names[n-1]
+	}
+	return answer
+}
+
+// starterClientID finds the application 'Starter App', which every new
+// organization has and whose redirect URIs fit the starters. It returns ""
+// when nobody is signed in, the login may not read applications, or the
+// application is gone: the person then sets the ID by hand, as before.
+func starterClientID(cfg *config.Config) string {
+	c := client.New(cfg)
+	if c.AuthMethod() == client.AuthNone {
+		return ""
+	}
+	resp, err := c.Get("/clients", url.Values{"search": {"Starter App"}, "limit": {"25"}})
+	if err != nil {
+		return ""
+	}
+	var result struct {
+		Data []struct {
+			ClientID string `json:"clientId"`
+			Name     string `json:"name"`
+			IsPublic bool   `json:"isPublic"`
+			Active   bool   `json:"isActive"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(resp, &result) != nil {
+		return ""
+	}
+	for _, app := range result.Data {
+		if app.Name == "Starter App" && app.IsPublic && app.Active {
+			return app.ClientID
+		}
+	}
+	return ""
 }
 
 func randomHex(n int) (string, error) {

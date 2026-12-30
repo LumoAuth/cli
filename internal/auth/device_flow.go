@@ -37,6 +37,11 @@ const AdminScope = "admin"
 // `openid admin:users:read` instead.
 var DefaultScopes = []string{"openid", "profile", "email", AdminScope}
 
+// ReadScopes is what the CLI client of a new organization allows from the
+// start: the list and get commands for users, applications, agents and MCP
+// servers. `lumo login` falls back to them where `admin` is not allowed yet.
+var ReadScopes = []string{"openid", "profile", "email", "admin:users:read", "admin:clients:read", "admin:agents:read"}
+
 // SplitScopes turns a space- or comma-separated scope string into a list.
 func SplitScopes(s string) []string {
 	var out []string

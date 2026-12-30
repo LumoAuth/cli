@@ -240,8 +240,8 @@ func addToolSettings(cmd *cobra.Command, body map[string]interface{}) error {
 		body["tool_policy_presets"] = list
 	}
 	if mode, _ := f.GetString("tool-pinning"); mode != "" {
-		if mode != "enforce" && mode != "record" {
-			return fmt.Errorf("--tool-pinning must be enforce or record")
+		if mode != "enforce" && mode != "record" && mode != "develop" {
+			return fmt.Errorf("--tool-pinning must be enforce or record, or develop for a server on localhost")
 		}
 		body["tool_pinning_mode"] = mode
 	}
@@ -489,7 +489,7 @@ func init() {
 	mcpServersCreateCmd.Flags().StringSlice("allowed-client", nil, "Only these OAuth client ids of this organization may get tokens for the server (repeatable)")
 	mcpServersCreateCmd.Flags().Bool("per-tool-grants", true, "Per-tool grants: a caller needs a grant for a tool (pass --per-tool-grants=false to switch off)")
 	mcpServersCreateCmd.Flags().StringSlice("tool-preset", nil, "Rule preset for kinds of tools: "+strings.Join(toolPresetNames(), ", ")+" (repeatable; see 'lumo mcp grants preset')")
-	mcpServersCreateCmd.Flags().String("tool-pinning", "", "What happens to a new or changed tool: enforce (withhold it until an administrator approves it, the default) or record")
+	mcpServersCreateCmd.Flags().String("tool-pinning", "", "What happens to a new or changed tool: enforce (withhold it until an administrator approves it, the default), record, or develop (only for a server on localhost: approve it as the server reports it)")
 	mcpServersCreateCmd.Flags().Bool("issue-server-key", false, "Create the server key with the server and print it once (see 'lumo mcp servers key')")
 	addStepUpFlag(mcpServersCreateCmd)
 	addYesFlag(mcpServersDeleteCmd, "Delete the server")

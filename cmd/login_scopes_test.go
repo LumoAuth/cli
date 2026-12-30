@@ -73,20 +73,31 @@ func runLoginAgainst(t *testing.T, allowed string, args ...string) (string, []st
 // `lumo login` signs in without it and says what is missing and where to
 // allow it.
 func TestLoginOfANewOrganizationWorksWithoutAdmin(t *testing.T) {
-	out, asked, saved, err := runLoginAgainst(t, "openid profile email agents:read")
+	out, asked, saved, err := runLoginAgainst(t, "openid profile email admin:users:read admin:clients:read admin:agents:read")
 	if err != nil {
 		t.Fatalf("login: %v\n%s", err, out)
 	}
-	if want := []string{"openid profile email admin", "openid profile email"}; !reflect.DeepEqual(asked, want) {
+	if want := []string{"openid profile email admin", "openid profile email admin:users:read admin:clients:read admin:agents:read"}; !reflect.DeepEqual(asked, want) {
 		t.Fatalf("asked for %q, want %q", asked, want)
 	}
-	if want := []string{"openid", "profile", "email"}; !reflect.DeepEqual(saved, want) {
+	if want := []string{"openid", "profile", "email", "admin:users:read", "admin:clients:read", "admin:agents:read"}; !reflect.DeepEqual(saved, want) {
 		t.Fatalf("saved scopes = %v, want %v", saved, want)
 	}
 	for _, want := range []string{"does not allow the CLI the scope 'admin' yet", "Logged in to acme", "/orgs/acme/portal/applications?tab=provided", "LumoAuth CLI (first-party) → Configuration → Allowed scopes", "lumo logout"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
+	}
+}
+
+// A CLI client that is older than the read scopes allows the identity scopes only.
+func TestLoginFallsBackToTheIdentityScopes(t *testing.T) {
+	out, asked, saved, err := runLoginAgainst(t, "openid profile email agents:read")
+	if err != nil || len(asked) != 3 || len(saved) != 3 {
+		t.Fatalf("err=%v asked=%q saved=%v\n%s", err, asked, saved, out)
+	}
+	if !strings.Contains(out, "This login has no admin scope") {
+		t.Errorf("the missing scope is not named:\n%s", out)
 	}
 }
 

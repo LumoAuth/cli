@@ -171,7 +171,7 @@ func init() {
 	f.StringSlice("allowed-client", nil, "Only these OAuth client ids of this organization may get tokens for the server (replaces the list)")
 	f.Bool("per-tool-grants", true, "Per-tool grants: a caller needs a grant for a tool (pass --per-tool-grants=false to switch off)")
 	f.StringSlice("tool-preset", nil, "Rule presets for kinds of tools (replaces the rules): "+strings.Join(toolPresetNames(), ", "))
-	f.String("tool-pinning", "", "What happens to a new or changed tool: enforce (withhold it until an administrator approves it) or record")
+	f.String("tool-pinning", "", "What happens to a new or changed tool: enforce (withhold it until an administrator approves it), record, or develop (only for a server on localhost: approve it as the server reports it)")
 	addYesFlag(mcpServersUpdateCmd, "Lower the protection")
 	mcpServersCmd.AddCommand(mcpServersUpdateCmd)
 }

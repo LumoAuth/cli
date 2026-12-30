@@ -64,9 +64,10 @@ resource scopes instead, for example:
 The organization decides which scopes the CLI may have. The server creates
 the CLI's OAuth client ('lumoauth-cli') the first time you sign in to an
 organization, and that client does not allow 'admin' until an administrator
-adds it. Until then, 'lumo login' without --scope signs you in without
-'admin' and says so. The resource commands then answer 403 until the scope
-is allowed, or until you run 'lumo logout' and set LUMOAUTH_API_KEY. A scope
+adds it. Until then, 'lumo login' without --scope signs you in with read
+access to users, applications, agents and MCP servers, and says so. The
+commands that change something then answer 403 until the scope is allowed,
+or until you run 'lumo logout' and set LUMOAUTH_API_KEY. A scope
 that you name with --scope is never left out: when the organization does
 not allow it, the sign-in fails.
 
@@ -298,7 +299,10 @@ func runLogin(cmd *cobra.Command, args []string) error {
 		if creds.Insecure {
 			fmt.Fprintf(os.Stderr, "  TLS verification is off for %s in this profile (remembered; other servers are unaffected).\n", baseURL)
 		}
-		if !creds.HasAdminAccess() {
+		if !creds.HasScope(auth.AdminScope) && creds.HasAdminAccess() {
+			fmt.Fprintln(os.Stderr, "  This login can read users, applications, agents and MCP servers. Commands that change something answer 403.")
+			fmt.Fprint(os.Stderr, allowScopeHelp(baseURL, orgID, "admin"))
+		} else if !creds.HasAdminAccess() {
 			fmt.Fprintln(os.Stderr, "  ! This login has no admin scope, so 'lumo' resource commands will be refused (403).")
 			fmt.Fprint(os.Stderr, allowScopeHelp(baseURL, orgID, "admin"))
 		}
@@ -323,13 +327,9 @@ func startLogin(c *auth.Client, scopes []string, explicit bool) (*auth.DeviceAut
 		return nil, nil, fmt.Errorf("start device flow: %w", err)
 	}
 	if !explicit {
-		var reduced []string
-		for _, s := range scopes {
-			if s != auth.AdminScope {
-				reduced = append(reduced, s)
-			}
-		}
-		if len(reduced) > 0 && len(reduced) < len(scopes) {
+		// Read access first; an organization whose CLI client is older than
+		// the read scopes allows the identity scopes only.
+		for _, reduced := range [][]string{auth.ReadScopes, {"openid", "profile", "email"}} {
 			if dev, retryErr := c.Start(reduced); retryErr == nil {
 				fmt.Fprintf(os.Stderr, "  ! %s does not allow the CLI the scope '%s' yet. Signing in without it: %s\n",
 					c.OrgID, auth.AdminScope, strings.Join(reduced, " "))

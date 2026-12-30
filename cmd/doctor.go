@@ -126,7 +126,8 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 		add(doctorCheck{Name: "admin api", Status: "skip", Detail: "no credential"})
 		return finishDoctor(p, checks)
 	}
-	if _, err := c.Get("/organization", nil); err != nil {
+	probe := adminProbe(c)
+	if _, err := c.Get(probe, nil); err != nil {
 		var apiErr *client.APIError
 		if errors.As(err, &apiErr) {
 			add(doctorCheck{Name: "admin api", Status: "fail", Detail: apiErr.Error(), Hint: apiErr.Hint()})
@@ -135,7 +136,7 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 		}
 		return finishDoctor(p, checks)
 	}
-	add(doctorCheck{Name: "admin api", Status: "ok", Detail: "GET /admin/organization succeeded"})
+	add(doctorCheck{Name: "admin api", Status: "ok", Detail: "GET /admin" + probe + " succeeded"})
 
 	if c.AuthMethod() == client.AuthAPIKey {
 		// A key that can read the organization has admin:settings:read; other
@@ -143,6 +144,27 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 		add(doctorCheck{Name: "note", Status: "ok", Detail: "API keys are checked per resource; a 403 on another command names the missing scope"})
 	}
 	return finishDoctor(p, checks)
+}
+
+// adminProbe is an Admin API route that the login's scopes cover. A login
+// with read access to users, applications and agents only is a working login,
+// and must not be reported as broken because it cannot read the settings.
+func adminProbe(c *client.Client) string {
+	if c.AuthMethod() != client.AuthToken {
+		return "/organization"
+	}
+	cr := c.Credentials()
+	if len(cr.Scopes) == 0 || cr.HasScope("admin:settings:read") {
+		return "/organization"
+	}
+	for _, r := range []struct{ scope, path string }{
+		{"admin:users:read", "/users"}, {"admin:clients:read", "/clients"}, {"admin:agents:read", "/agents"},
+	} {
+		if cr.HasScope(r.scope) {
+			return r.path
+		}
+	}
+	return "/organization"
 }
 
 func finishDoctor(p interface {

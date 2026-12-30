@@ -49,9 +49,9 @@ $ lumo doctor
 ✓ organization  acme-corp
 ✓ server        https://app.lumoauth.dev
 ✓ credential    jane@acme.com, login token, expires 2026-11-10T23:12:09Z
-✓ scopes        openid profile email admin
+✓ scopes        openid profile email admin:users:read admin:clients:read admin:agents:read
 ✓ discovery     issuer https://app.lumoauth.dev/orgs/acme-corp
-✓ admin api     GET /admin/organization succeeded
+✓ admin api     GET /admin/users succeeded
 
 lumo 1.1.0
 ```
@@ -62,7 +62,7 @@ lumo 1.1.0
 lumo users list
 ```
 
-In a new organization this command answers `403` until a full administrator [allows the CLI the scope `admin`](#sign-in-with-your-browser). You do this once for the organization. `lumo init` works without it.
+In a new organization, `lumo login` gives you read access to users, applications, agents and MCP servers. Commands that change something answer `403` until a full administrator [allows the CLI the scope `admin`](#sign-in-with-your-browser). You do this once for the organization.
 
 No organization yet? [Sign up at app.lumoauth.dev](https://app.lumoauth.dev/register). The slug that you choose there is the one that `lumo login --org` takes.
 
@@ -288,7 +288,7 @@ lumo login --org acme-corp
 What happens:
 
 1. `lumo` asks for your region: United States (`app.lumoauth.dev`) or European Union (`eu.app.lumoauth.dev`). Pass `--base-url` or set `LUMOAUTH_URL` to skip this question.
-2. `lumo` starts the OAuth device flow with `POST /orgs/{org}/api/v1/oauth/device_authorization`. It uses the first-party client `lumoauth-cli` and asks for the scopes `openid profile email admin`. When your organization does not allow `admin` for the CLI yet, `lumo` signs you in without it and prints how to allow it.
+2. `lumo` starts the OAuth device flow with `POST /orgs/{org}/api/v1/oauth/device_authorization`. It uses the first-party client `lumoauth-cli` and asks for the scopes `openid profile email admin`. When your organization does not allow `admin` for the CLI yet, `lumo` signs you in with the read scopes `admin:users:read`, `admin:clients:read` and `admin:agents:read`, and prints how to allow `admin`.
 3. `lumo` prints a user code and opens the verification page in your browser.
 4. You approve the sign-in in the portal.
 5. `lumo` saves the tokens and the granted scopes in `~/.lumoauth/credentials.yaml`, with file mode 0600.
@@ -309,9 +309,9 @@ lumo login --org acme-corp --scope openid,admin:users:read,admin:audit:read
 
 A command that needs another scope fails with `403`. The error names the missing scope and the `lumo login --scope …` command that adds it.
 
-On your first sign-in to an organization, LumoAuth creates a public OAuth client named `lumoauth-cli:<slug>`. The client allows the device code and refresh token grants. A new client allows `openid`, `profile`, `email` and a few resource scopes of earlier CLI versions, and not `admin`: a full administrator (a user with both `settings.manage` and `users.delete`) adds `admin`, or only the `admin:<resource>:<read|write>` scopes that the team needs. In the portal, open **Applications**, **Provided by LumoAuth**, **LumoAuth CLI (first-party)**, **Configuration**, **Allowed scopes**. The device flow already binds the approval to the user code, so the client does not use PKCE.
+On your first sign-in to an organization, LumoAuth creates a public OAuth client named `lumoauth-cli:<slug>`. The client allows the device code and refresh token grants. A new client allows `openid`, `profile`, `email`, the read scopes `admin:users:read`, `admin:clients:read` and `admin:agents:read`, and a few resource scopes of earlier CLI versions. It does not allow `admin`: a full administrator (a user with both `settings.manage` and `users.delete`) adds `admin`, or only the `admin:<resource>:<read|write>` scopes that the team needs. In the portal, open **Applications**, **Provided by LumoAuth**, **LumoAuth CLI (first-party)**, **Configuration**, **Allowed scopes**. The device flow already binds the approval to the user code, so the client does not use PKCE.
 
-Until `admin` is allowed, `lumo login` signs you in with `openid profile email` and says what is missing. The resource commands then answer `403`. Allow the scope and run `lumo login` again, or run `lumo logout` and use an [API key](#use-an-api-key-in-ci-and-scripts). `lumo` never leaves out a scope that you name with `--scope`: a scope that the client does not allow then fails with `invalid_scope` and a hint.
+Until `admin` is allowed, `lumo login` signs you in with the read scopes and says what is missing. The commands that change something then answer `403`. A client that LumoAuth created before the read scopes existed allows only `openid`, `profile` and `email`, and its list commands answer `403` too. Allow the scope and run `lumo login` again, or run `lumo logout` and use an [API key](#use-an-api-key-in-ci-and-scripts). `lumo` never leaves out a scope that you name with `--scope`: a scope that the client does not allow then fails with `invalid_scope` and a hint.
 
 ### Use an API key in CI and scripts
 
@@ -801,7 +801,7 @@ lumo mcp servers create --name "Invoices" --resource-uri https://invoices.exampl
   [--endpoint-url <url>] [--scopes invoices:read,invoices:refund] [--basic-scopes invoices:read] \
   [--token-lifetime 600] [--require-dpop] [--require-pkce=false] [--require-resource-param=false] \
   [--transport http_streamable|http_sse|stdio] [--auth-mode oauth|none] \
-  [--per-tool-grants=false] [--tool-preset read_everyone|writes_ask|block_destructive|block_admin] [--tool-pinning enforce|record] \
+  [--per-tool-grants=false] [--tool-preset read_everyone|writes_ask|block_destructive|block_admin] [--tool-pinning enforce|record|develop] \
   [--issue-server-key] [--allowed-client <client-id>]
 lumo mcp servers update <server-id> [--require-dpop] [--allowed-client <client-id>] [--status active|inactive]   # only the flags that you pass change
 lumo mcp servers delete <server-id> [--yes]
