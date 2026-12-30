@@ -24,4 +24,4 @@ Then visit http://localhost:3000 and click **Sign in**.
 
 The **Starter App** of your organization already allows both. Copy its client ID from **Applications** in the portal, or run `lumo apps list`. To use an application of your own, create a **Single-page or mobile app** with that redirect URI, then add the origin under **Browser CORS origins** on its **Configuration** tab.
 
-Register the address that sign-out returns to: on the **Configuration** tab, expand **Logout**, enter `http://localhost:3000/` under **Post-logout redirect URIs**, and click **Save configuration**. The Starter App has none. Without it, the browser stays on the LumoAuth signed-out page after sign-out.
+The Starter App already has the address that sign-out returns to. On an OAuth client of your own, register it: on the **Configuration** tab, expand **Logout**, enter `http://localhost:3000/` under **Post-logout redirect URIs**, and click **Save configuration**. Check this also when sign-out does not come back to the app. Without it, the browser stays on the LumoAuth signed-out page after sign-out.

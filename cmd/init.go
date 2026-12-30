@@ -218,16 +218,16 @@ func runInit(cmd *cobra.Command, args []string) error {
 		fmt.Fprintln(os.Stderr, "  cd "+initDir+" && python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt && python agent.py")
 		fmt.Fprintln(os.Stderr, "  The agent ends at an action that LumoAuth refuses (README.md).")
 	case "next":
-		fmt.Fprintln(os.Stderr, "  Register http://localhost:3000/ as a post-logout redirect URI on the OAuth client, so that sign-out returns to the app (README.md).")
+		fmt.Fprintln(os.Stderr, "  With an OAuth client of your own, register http://localhost:3000/ as a post-logout redirect URI, so that sign-out returns to the app (README.md).")
 		fmt.Fprintln(os.Stderr, "  cd "+initDir+" && npm install && npm run dev")
 	case "express":
-		fmt.Fprintln(os.Stderr, "  Register http://localhost:3000/ as a post-logout redirect URI on the OAuth client, so that sign-out returns to the app (README.md).")
+		fmt.Fprintln(os.Stderr, "  With an OAuth client of your own, register http://localhost:3000/ as a post-logout redirect URI, so that sign-out returns to the app (README.md).")
 		fmt.Fprintln(os.Stderr, "  cd "+initDir+" && npm install && npm start")
 	case "fastapi":
-		fmt.Fprintln(os.Stderr, "  Register http://localhost:3000/ as a post-logout redirect URI on the OAuth client, so that sign-out returns to the app (README.md).")
+		fmt.Fprintln(os.Stderr, "  With an OAuth client of your own, register http://localhost:3000/ as a post-logout redirect URI, so that sign-out returns to the app (README.md).")
 		fmt.Fprintln(os.Stderr, "  cd "+initDir+" && python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt && uvicorn main:app --reload --port 3000")
 	case "go":
-		fmt.Fprintln(os.Stderr, "  Register http://localhost:3000/ as a post-logout redirect URI on the OAuth client, so that sign-out returns to the app (README.md).")
+		fmt.Fprintln(os.Stderr, "  With an OAuth client of your own, register http://localhost:3000/ as a post-logout redirect URI, so that sign-out returns to the app (README.md).")
 		fmt.Fprintln(os.Stderr, "  cd "+initDir+" && go mod tidy && go run .")
 	}
 	return nil

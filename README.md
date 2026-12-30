@@ -62,6 +62,8 @@ lumo 1.1.0
 lumo users list
 ```
 
+In a new organization this command answers `403` until a full administrator [allows the CLI the scope `admin`](#sign-in-with-your-browser). You do this once for the organization. `lumo init` works without it.
+
 No organization yet? [Sign up at app.lumoauth.dev](https://app.lumoauth.dev/register). The slug that you choose there is the one that `lumo login --org` takes.
 
 In CI and scripts, use an [API key](#use-an-api-key-in-ci-and-scripts) instead of the browser:
@@ -548,7 +550,7 @@ The project installs the SDK from its public registry: npm, PyPI or the Go proxy
 
 `lumo init` does not change existing files unless you pass `--force`.
 
-The Starter App of your organization already allows the redirect URI of every starter, `http://localhost:3000/auth/callback`. Register one more address on it: `http://localhost:3000/` as a post-logout redirect URI, so that **Sign out** comes back to the app after it ends the LumoAuth session. The README of each starter shows where.
+The Starter App of your organization already allows the addresses of every starter: the redirect URI `http://localhost:3000/auth/callback`, and the post-logout redirect URI `http://localhost:3000/`, so that **Sign out** comes back to the app. Register both on an OAuth client of your own. The README of each starter shows where.
 
 Another site cannot sign a person out of the Express, FastAPI and Go starters: a link there leads to a page that asks first, and a form there gets `403`.
 
