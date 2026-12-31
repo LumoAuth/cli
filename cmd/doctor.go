@@ -143,6 +143,13 @@ func runDoctor(cmd *cobra.Command, args []string) error {
 		// resources may still be refused — say so instead of guessing.
 		add(doctorCheck{Name: "note", Status: "ok", Detail: "API keys are checked per resource; a 403 on another command names the missing scope"})
 	}
+
+	// 5. A request that LumoAuth refused, or a thing that stopped working: the
+	// same tip as the home page of the portal. A server without the route, or
+	// a credential that may not read it, adds no line.
+	if tip := stuckTipOf(c); tip != nil {
+		add(doctorCheck{Name: "next step", Status: "warn", Detail: tip.headline(), Hint: tip.advice()})
+	}
 	return finishDoctor(p, checks)
 }
 

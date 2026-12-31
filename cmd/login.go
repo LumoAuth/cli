@@ -300,7 +300,11 @@ func runLogin(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "  TLS verification is off for %s in this profile (remembered; other servers are unaffected).\n", baseURL)
 		}
 		if !creds.HasScope(auth.AdminScope) && creds.HasAdminAccess() {
-			fmt.Fprintln(os.Stderr, "  This login can read users, applications, agents and MCP servers. Commands that change something answer 403.")
+			if creds.HasScope(auth.NextStepsScope) {
+				fmt.Fprintln(os.Stderr, "  This login can read users, applications, agents, MCP servers and the next steps ('lumo next'). Commands that change something answer 403.")
+			} else {
+				fmt.Fprintln(os.Stderr, "  This login can read users, applications, agents and MCP servers. Commands that change something answer 403.")
+			}
 			fmt.Fprint(os.Stderr, allowScopeHelp(baseURL, orgID, "admin"))
 		} else if !creds.HasAdminAccess() {
 			fmt.Fprintln(os.Stderr, "  ! This login has no admin scope, so 'lumo' resource commands will be refused (403).")
@@ -327,9 +331,11 @@ func startLogin(c *auth.Client, scopes []string, explicit bool) (*auth.DeviceAut
 		return nil, nil, fmt.Errorf("start device flow: %w", err)
 	}
 	if !explicit {
-		// Read access first; an organization whose CLI client is older than
-		// the read scopes allows the identity scopes only.
-		for _, reduced := range [][]string{auth.ReadScopes, {"openid", "profile", "email"}} {
+		// Read access first, then read access without the next steps (an
+		// earlier server release, or an administrator removed that scope).
+		// A CLI client whose list an administrator shortened may allow the
+		// identity scopes only.
+		for _, reduced := range [][]string{auth.ReadScopes, auth.EarlierReadScopes, {"openid", "profile", "email"}} {
 			if dev, retryErr := c.Start(reduced); retryErr == nil {
 				fmt.Fprintf(os.Stderr, "  ! %s does not allow the CLI the scope '%s' yet. Signing in without it: %s\n",
 					c.OrgID, auth.AdminScope, strings.Join(reduced, " "))

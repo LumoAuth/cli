@@ -49,7 +49,7 @@ $ lumo doctor
 ✓ organization  acme-corp
 ✓ server        https://app.lumoauth.dev
 ✓ credential    jane@acme.com, login token, expires 2026-11-10T23:12:09Z
-✓ scopes        openid profile email admin:users:read admin:clients:read admin:agents:read
+✓ scopes        openid profile email admin:users:read admin:clients:read admin:agents:read admin:analytics:read
 ✓ discovery     issuer https://app.lumoauth.dev/orgs/acme-corp
 ✓ admin api     GET /admin/users succeeded
 
@@ -79,6 +79,8 @@ Every command has the form `lumo <resource> <verb>`. Some common tasks:
 | To | Run |
 |---|---|
 | Find a user | `lumo users list --search jane` |
+| See your next step, and why LumoAuth refused a request | `lumo next` |
+| See the security findings that need your attention | `lumo attention` |
 | Let a user who lost their phone sign in and enroll a new factor | `lumo users tap jane@acme.com --reason "Lost phone; verified by video call"` |
 | Require MFA, with 14 days for people to enroll | `lumo mfa policy set --requirement required --grace-days 14` |
 | See how many people use each MFA factor | `lumo mfa coverage` |
@@ -288,7 +290,7 @@ lumo login --org acme-corp
 What happens:
 
 1. `lumo` asks for your region: United States (`app.lumoauth.dev`) or European Union (`eu.app.lumoauth.dev`). Pass `--base-url` or set `LUMOAUTH_URL` to skip this question.
-2. `lumo` starts the OAuth device flow with `POST /orgs/{org}/api/v1/oauth/device_authorization`. It uses the first-party client `lumoauth-cli` and asks for the scopes `openid profile email admin`. When your organization does not allow `admin` for the CLI yet, `lumo` signs you in with the read scopes `admin:users:read`, `admin:clients:read` and `admin:agents:read`, and prints how to allow `admin`.
+2. `lumo` starts the OAuth device flow with `POST /orgs/{org}/api/v1/oauth/device_authorization`. It uses the first-party client `lumoauth-cli` and asks for the scopes `openid profile email admin`. When your organization does not allow `admin` for the CLI yet, `lumo` signs you in with the read scopes `admin:users:read`, `admin:clients:read`, `admin:agents:read` and `admin:analytics:read`, and prints how to allow `admin`.
 3. `lumo` prints a user code and opens the verification page in your browser.
 4. You approve the sign-in in the portal.
 5. `lumo` saves the tokens and the granted scopes in `~/.lumoauth/credentials.yaml`, with file mode 0600.
@@ -309,9 +311,11 @@ lumo login --org acme-corp --scope openid,admin:users:read,admin:audit:read
 
 A command that needs another scope fails with `403`. The error names the missing scope and the `lumo login --scope …` command that adds it.
 
-On your first sign-in to an organization, LumoAuth creates a public OAuth client named `lumoauth-cli:<slug>`. The client allows the device code and refresh token grants. A new client allows `openid`, `profile`, `email`, the read scopes `admin:users:read`, `admin:clients:read` and `admin:agents:read`, and a few resource scopes of earlier CLI versions. It does not allow `admin`: a full administrator (a user with both `settings.manage` and `users.delete`) adds `admin`, or only the `admin:<resource>:<read|write>` scopes that the team needs. In the portal, open **Applications**, **Provided by LumoAuth**, **LumoAuth CLI (first-party)**, **Configuration**, **Allowed scopes**. The device flow already binds the approval to the user code, so the client does not use PKCE.
+On your first sign-in to an organization, LumoAuth creates a public OAuth client named `lumoauth-cli:<slug>`. The client allows the device code and refresh token grants. A new client allows `openid`, `profile`, `email`, the read scopes `admin:users:read`, `admin:clients:read`, `admin:agents:read` and `admin:analytics:read`, and a few resource scopes of earlier CLI versions. The last read scope is the one that `lumo next` and `lumo attention` need. It does not allow `admin`: a full administrator (a user with both `settings.manage` and `users.delete`) adds `admin`, or only the `admin:<resource>:<read|write>` scopes that the team needs. In the portal, open **Applications**, **Provided by LumoAuth**, **LumoAuth CLI (first-party)**, **Configuration**, **Allowed scopes**. The device flow already binds the approval to the user code, so the client does not use PKCE.
 
-Until `admin` is allowed, `lumo login` signs you in with the read scopes and says what is missing. The commands that change something then answer `403`. A client that LumoAuth created before the read scopes existed allows only `openid`, `profile` and `email`, and its list commands answer `403` too. Allow the scope and run `lumo login` again, or run `lumo logout` and use an [API key](#use-an-api-key-in-ci-and-scripts). `lumo` never leaves out a scope that you name with `--scope`: a scope that the client does not allow then fails with `invalid_scope` and a hint.
+Until `admin` is allowed, `lumo login` signs you in with the read scopes and says what is missing. The commands that change something then answer `403`.
+
+A client that LumoAuth created before a read scope existed gets that scope at your next `lumo login`, once. LumoAuth does not do this for a client whose list of scopes an administrator shortened, and it never adds a scope again that an administrator removed. `lumo login` then signs you in with the read scopes that the client still allows, or with `openid`, `profile` and `email` only, and the commands that need a missing scope answer `403`. Allow the scope and run `lumo login` again, or run `lumo logout` and use an [API key](#use-an-api-key-in-ci-and-scripts). `lumo` never leaves out a scope that you name with `--scope`: a scope that the client does not allow then fails with `invalid_scope` and a hint.
 
 ### Use an API key in CI and scripts
 
@@ -419,9 +423,9 @@ Every command has the form `lumo <resource> <verb>`. For the full list, run `lum
 
 | Area | Commands |
 |---|---|
-| Session and setup | [`login`](#login--logout--whoami) · `logout` · `whoami` · [`doctor`](#doctor) · [`profile`](#profile--named-credential-profiles) · [`config`](#config-file-format) · [`upgrade`](#upgrade) · [`completion`](#shell-completions) |
+| Session and setup | [`login`](#login--logout--whoami) · `logout` · `whoami` · [`doctor`](#doctor) · [`next`](#next--your-next-step) · [`profile`](#profile--named-credential-profiles) · [`config`](#config-file-format) · [`upgrade`](#upgrade) · [`completion`](#shell-completions) |
 | Developer loop | [`dev`](#dev--sandbox-organizations) · [`tunnel`](#tunnel--forward-webhooks-to-localhost) · [`init`](#init--create-a-starter-project) |
-| Organization | [`org`](#org--organization-profile-and-settings) · [`settings`](#settings) · [`mfa`](#mfa--mfa-policy-and-coverage) · [`social`](#social--social-login-providers) |
+| Organization | [`org`](#org--organization-profile-and-settings) · [`settings`](#settings) · [`mfa`](#mfa--mfa-policy-and-coverage) · [`attention`](#attention--security-findings) · [`social`](#social--social-login-providers) |
 | People and access | [`users`](#users) · [`identities`](#federated-identities-saml--openid-connect--ldap) · [`roles`](#roles) · [`groups`](#groups) · [`permissions`](#permissions) |
 | Apps and agents | [`apps`](#apps--oauth-applications) · [`agents`](#agents--ai-agents) · [`mcp`](#mcp--mcp-servers) · [`sessions` / `tokens`](#sessions--tokens) |
 | Events | [`webhooks`](#webhooks) · [`logs`](#logs--audit-logs) |
@@ -467,6 +471,22 @@ lumo doctor -o json    # {"ok": bool, "checks": [...]}, exit code 1 when a check
 ```
 
 `lumo doctor` checks the active profile, the organization, the server (with OIDC discovery), the credential and its scopes, and one real Admin API call. Run it after `lumo login`, after you create an API key, and in CI before the real work.
+
+When LumoAuth refused a request of your organization, or when a part of the setup stopped working, `doctor` adds the line `next step` with the cause and the fix. The line is a warning and does not change the exit code. `doctor` adds no line when the credential lacks the scope `admin:analytics:read`.
+
+#### `next` — Your next step
+
+```bash
+lumo next              # the next step that the home page of the portal shows you
+lumo next --json       # the answer of the API, the same as -o json
+```
+
+`lumo next` prints your next step and up to two other things that are worth a look. When LumoAuth refused a sign-in, a token request or a connection, the step explains it: the cause, the fix, what the request sent next to what is registered, and the page of the portal where you change it.
+
+- A fact that is marked `(from the request)` came with the refused request. Compare it with the registered value before you copy it into a setting.
+- With an API key you see the steps of the account that created the key. A step that you hid in the portal is still listed for a key.
+- The command changes nothing. It needs the scope `admin:analytics:read` and one permission to look at something in the portal. A new sign-in with `lumo login` carries this scope, or `admin`, which includes it. A sign-in with read scopes from before `admin:analytics:read` existed lacks it: run `lumo login` again.
+- `lumo mcp test` prints the same explanation in two lines when its request is refused and the step is about that MCP server or that agent.
 
 #### `profile` — Named credential profiles
 
@@ -562,7 +582,22 @@ Settings for production, in `.env`:
 
 ### Organization
 
-The organization profile, its settings, the MFA policy and social login.
+The organization profile, its settings, the MFA policy, the security findings and social login.
+
+#### `attention` — Security findings
+
+```bash
+lumo attention [--status open|expected|resolved] [--severity critical|high|medium|low] [--limit 25] [--page 1]
+lumo attention show <finding-id>
+lumo attention summary
+```
+
+`lumo attention` lists the findings of "Needs attention" in the portal: changes that widened access, and settings that are weaker than they should be. The most severe finding comes first.
+
+- You see a finding when you hold the permission for the thing that it is about. When the organization has other administrators, a change that you made yourself is shown to them.
+- `show` prints the facts of one finding and what you can do about it. For a remedy that the Admin API can do, it prints the `lumo api` call. For a remedy that only the portal offers, it prints the page.
+- `summary` prints the security score, what would raise it and the number of open findings by severity. The score needs the permission `settings.view`.
+- Every command takes `--json`. You answer a finding (expected, or handled) in the portal.
 
 #### `org` — Organization profile and settings
 
@@ -1122,6 +1157,7 @@ LumoAuth checks scopes for each resource and refuses a call when a scope is miss
 | `mcp test` | `admin:agents:read`, `admin:agents:write` (`test` gets a token) |
 | `mcp check-tool` | None: it uses the server key in `LUMOAUTH_MCP_SERVER_KEY`, or the MCP server's own client credentials (`mcp:authorize`) |
 | `doctor` | any scope that can read the organization (`admin`, `admin:settings:read`) |
+| `next`, `attention [list]/show/summary` | `admin:analytics:read` |
 
 ## Troubleshooting
 
@@ -1203,6 +1239,7 @@ cli/
 │   ├── version.go                     # `lumo version` / `--version`
 │   ├── login.go                       # `lumo login/logout/whoami`
 │   ├── doctor.go                      # `lumo doctor`
+│   ├── next.go                        # `lumo next`, `lumo attention`, the tip of a refused request
 │   ├── profile.go                     # `lumo profile list/use/create/delete/show`
 │   ├── upgrade.go                     # `lumo upgrade` (channel-aware self-update)
 │   ├── dev.go                         # `lumo dev start/stop/list`

@@ -404,6 +404,8 @@ the MCP server advertises.`,
 		hc := client.NewHTTPClient(cfg.Insecure, 30*time.Second)
 		token, err := agentTokenForServer(c, cfg, hc, agentID, server.Data.ResourceURI, server.Data.RequireDpop, scope, ttl)
 		if err != nil {
+			// LumoAuth refused the token: its next step says why, when it knows.
+			printStuckTip(os.Stderr, c, serverID, server.Data.ServerID, agentID)
 			return fmt.Errorf("could not get a token for the agent: %w", err)
 		}
 		fmt.Fprintf(os.Stderr, "→ token from %s\n", token.source)
@@ -445,6 +447,9 @@ the MCP server advertises.`,
 				"    %s/orgs/%s/api/v1/.well-known/oauth-protected-resource/mcp/%s\n",
 				strings.TrimRight(cfg.BaseURL, "/"), cfg.OrgID, serverID)
 			fmt.Fprintf(os.Stderr, "  For every step of the connection, run: lumo mcp doctor %s\n", server.Data.EndpointURL)
+		}
+		if reply.status == http.StatusUnauthorized || reply.status == http.StatusForbidden {
+			printStuckTip(os.Stderr, c, serverID, server.Data.ServerID, agentID)
 		}
 
 		// Always emit the JSON response so users can pipe to jq.

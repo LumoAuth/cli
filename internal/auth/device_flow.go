@@ -37,10 +37,20 @@ const AdminScope = "admin"
 // `openid admin:users:read` instead.
 var DefaultScopes = []string{"openid", "profile", "email", AdminScope}
 
-// ReadScopes is what the CLI client of a new organization allows from the
+// NextStepsScope reads the next steps and the security findings (`lumo next`,
+// `lumo attention`).
+const NextStepsScope = "admin:analytics:read"
+
+// ReadScopes is what the CLI client of an organization allows from the
 // start: the list and get commands for users, applications, agents and MCP
-// servers. `lumo login` falls back to them where `admin` is not allowed yet.
-var ReadScopes = []string{"openid", "profile", "email", "admin:users:read", "admin:clients:read", "admin:agents:read"}
+// servers, and the next steps. `lumo login` falls back to them where `admin`
+// is not allowed yet.
+var ReadScopes = []string{"openid", "profile", "email", "admin:users:read", "admin:clients:read", "admin:agents:read", NextStepsScope}
+
+// EarlierReadScopes is ReadScopes without NextStepsScope. A server release
+// from before that scope joined the list allows these, and so does an
+// organization whose administrator removed the scope from the CLI client.
+var EarlierReadScopes = []string{"openid", "profile", "email", "admin:users:read", "admin:clients:read", "admin:agents:read"}
 
 // SplitScopes turns a space- or comma-separated scope string into a list.
 func SplitScopes(s string) []string {

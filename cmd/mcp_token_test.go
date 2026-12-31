@@ -165,6 +165,7 @@ type mintFake struct {
 	mcpAuth   string
 	mcpProof  string
 	mcpCalls  int
+	tipCalls  int
 	serverDoc map[string]interface{}
 }
 
@@ -188,6 +189,12 @@ func newMintFake(t *testing.T, requireDpop bool, mint func(body map[string]inter
 			f.mcpCalls++
 			f.mcpAuth, f.mcpProof = r.Header.Get("Authorization"), r.Header.Get("DPoP")
 			_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"tools":[]}}`))
+		case adminBase + "/next-steps":
+			// A failed run asks for the tip of a refused request. This fake
+			// is a server without the route: the run prints no tip.
+			f.tipCalls++
+			w.WriteHeader(404)
+			_, _ = io.WriteString(w, `{"error":"not_found"}`)
 		default:
 			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(404)
