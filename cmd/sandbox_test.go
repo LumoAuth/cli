@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/lumoauth/cli/internal/config"
+	"github.com/spf13/pflag"
 )
 
 const (
@@ -86,21 +87,21 @@ func runDevFlow(t *testing.T, commands ...[]string) (outputs []string, reqs []de
 	return outputs, reqs
 }
 
-func TestDevStartSavesTheSandboxKeyAndFollowUpCommandsUseIt(t *testing.T) {
+func TestSandboxStartSavesTheSandboxKeyAndFollowUpCommandsUseIt(t *testing.T) {
 	outputs, reqs := runDevFlow(t,
-		[]string{"dev", "start", "--name", "pr-7", "-o", "table"},
+		[]string{"sandbox", "start", "--name", "pr-7", "-o", "table"},
 		[]string{"--org", devSandboxSlug, "users", "list"},
 		[]string{"users", "list"},
-		[]string{"dev", "stop", devSandboxSlug},
+		[]string{"sandbox", "stop", devSandboxSlug},
 		[]string{"--org", devSandboxSlug, "users", "list"},
 	)
 
 	if strings.Contains(outputs[0], devSandboxKey) || strings.Contains(outputs[0], "lmk_") {
-		t.Errorf("the table output of dev start must not print the key:\n%s", outputs[0])
+		t.Errorf("the table output of sandbox start must not print the key:\n%s", outputs[0])
 	}
 	for _, want := range []string{"Sandbox spawned", "saved as profile", "lumo --org " + devSandboxSlug + " users list"} {
 		if !strings.Contains(outputs[0], want) {
-			t.Errorf("dev start output lacks %q:\n%s", want, outputs[0])
+			t.Errorf("sandbox start output lacks %q:\n%s", want, outputs[0])
 		}
 	}
 	if len(reqs) != 5 {
@@ -127,17 +128,17 @@ func TestDevStartSavesTheSandboxKeyAndFollowUpCommandsUseIt(t *testing.T) {
 	}
 	// 5: after stop the sandbox key is gone from the CLI.
 	if reqs[4].APIKey == devSandboxKey {
-		t.Errorf("the sandbox key was still sent after dev stop: %+v", reqs[4])
+		t.Errorf("the sandbox key was still sent after sandbox stop: %+v", reqs[4])
 	}
 	raw, _ := os.ReadFile(config.CredentialsPath())
 	if strings.Contains(string(raw), devSandboxKey) {
-		t.Error("the sandbox key is still on disk after dev stop")
+		t.Error("the sandbox key is still on disk after sandbox stop")
 	}
 }
 
-func TestDevStartJSONOutputCarriesTheKeyOnceAndStillSavesIt(t *testing.T) {
+func TestSandboxStartJSONOutputCarriesTheKeyOnceAndStillSavesIt(t *testing.T) {
 	outputs, reqs := runDevFlow(t,
-		[]string{"dev", "start", "-o", "json"},
+		[]string{"sandbox", "start", "-o", "json"},
 		[]string{"--org", devSandboxSlug, "apps", "list"},
 	)
 	if !strings.Contains(outputs[0], `"api_key"`) || !strings.Contains(outputs[0], devSandboxKey) {
@@ -148,5 +149,64 @@ func TestDevStartJSONOutputCarriesTheKeyOnceAndStillSavesIt(t *testing.T) {
 	}
 	if got := config.OrgAPIKey(devSandboxSlug, os.Getenv("LUMO_BASE_URL")); got != devSandboxKey {
 		t.Errorf("stored key = %q", got)
+	}
+}
+
+// `lumo dev` is the earlier name of `lumo sandbox`. It still runs, names the
+// new command in one line on stderr, and is not offered in the help or in
+// shell completion.
+func TestDevIsAHiddenAliasThatNamesTheNewCommand(t *testing.T) {
+	const answer = `{"data":{"slug":"sandbox-a","created_at":"2026-12-01T10:00:00+00:00","expires_at":"2026-12-02T10:00:00+00:00"}}`
+	run := func(args ...string) (stdout, stderr string, reqs []recordedRequest) {
+		old := os.Stderr
+		r, w, _ := os.Pipe()
+		os.Stderr = w
+		stdout, reqs, err := runAgainstFakeServer(t, 201, answer, args...)
+		w.Close()
+		os.Stderr = old
+		raw, _ := io.ReadAll(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stdout, string(raw), reqs
+	}
+
+	stdout, stderr, reqs := run("dev", "start", "--name", "pr-7", "--ttl-hours", "24", "-o", "json")
+	const note = "Note: 'lumo dev start' is now 'lumo sandbox start'. The old name still works.\n"
+	if strings.Count(stderr, note) != 1 || strings.Count(stderr, "\n") != 1 {
+		t.Errorf("the old name must print exactly one line on stderr, got %q", stderr)
+	}
+	if strings.Contains(stdout, "lumo sandbox") || !strings.Contains(stdout, `"slug"`) {
+		t.Errorf("stdout must hold the JSON answer only: %q", stdout)
+	}
+	if len(reqs) != 1 || reqs[0].Method != "POST" || !strings.HasSuffix(reqs[0].Path, "/admin/sandbox/spawn") || reqs[0].Body["name"] != "pr-7" {
+		t.Errorf("the old name must send the same request: %+v", reqs)
+	}
+
+	if _, stderr, _ := run("sandbox", "start", "-o", "json"); strings.Contains(stderr, "is now") {
+		t.Errorf("the new name prints no note: %q", stderr)
+	}
+	if _, stderr, reqs := run("dev", "stop", "sandbox-a", "-o", "json"); !strings.Contains(stderr, "'lumo dev stop' is now 'lumo sandbox stop'") || len(reqs) != 1 || !strings.HasSuffix(reqs[0].Path, "/admin/sandbox/sandbox-a/destroy") {
+		t.Errorf("dev stop: stderr %q, requests %+v", stderr, reqs)
+	}
+
+	if !devCmd.Hidden || sandboxCmd.Hidden {
+		t.Error("'dev' must be hidden and 'sandbox' shown")
+	}
+	for _, sub := range sandboxCmd.Commands() {
+		old, _, err := devCmd.Find([]string{sub.Name()})
+		if err != nil || old.Name() != sub.Name() {
+			t.Errorf("'lumo dev' lacks the sub-command %q", sub.Name())
+			continue
+		}
+		sub.Flags().VisitAll(func(f *pflag.Flag) {
+			if old.Flags().Lookup(f.Name) == nil {
+				t.Errorf("'lumo dev %s' lacks the flag --%s", sub.Name(), f.Name)
+			}
+		})
+	}
+	usage := rootCmd.UsageString()
+	if !strings.Contains(usage, "\n  sandbox ") || strings.Contains(usage, "\n  dev ") {
+		t.Errorf("the help must list sandbox and not dev:\n%s", usage)
 	}
 }

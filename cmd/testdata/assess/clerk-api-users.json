@@ -1,0 +1,47 @@
+[
+  {
+    "id": "user_inv4001", "object": "user", "username": "quinexample", "first_name": "Quin", "last_name": "Example",
+    "primary_email_address_id": "idn_inv1",
+    "email_addresses": [{"id": "idn_inv1", "object": "email_address", "email_address": "quin.example@example.com", "verification": {"status": "verified", "strategy": "email_code"}}],
+    "phone_numbers": [], "web3_wallets": [], "passkeys": [],
+    "password_enabled": true, "two_factor_enabled": true, "totp_enabled": true, "backup_code_enabled": true,
+    "external_accounts": [], "saml_accounts": [], "enterprise_accounts": [],
+    "organization_memberships": [{"id": "orgmem_inv1", "object": "organization_membership", "role": "org:admin", "role_name": "Admin", "organization": {"id": "org_inv1", "name": "Northwind Labs", "slug": "northwind-labs"}}],
+    "public_metadata": {"plan": "team"}, "private_metadata": {}, "unsafe_metadata": {},
+    "banned": false, "locked": false, "created_at": 1743588000000
+  },
+  {
+    "id": "user_inv4002", "object": "user", "first_name": "Rae", "last_name": "Sample",
+    "primary_email_address_id": "idn_inv2",
+    "email_addresses": [{"id": "idn_inv2", "email_address": "rae.sample@example.com", "verification": {"status": "verified", "strategy": "from_oauth_google"}}],
+    "passkeys": [{"id": "passkey_inv1", "object": "passkey", "name": "Laptop"}],
+    "password_enabled": false, "two_factor_enabled": false, "totp_enabled": false, "backup_code_enabled": false,
+    "external_accounts": [
+      {"object": "google_account", "id": "idn_inv3", "provider": "oauth_google", "email_address": "rae.sample@example.com"},
+      {"object": "external_account", "id": "idn_inv4", "provider": "oauth_github", "email_address": "rae.sample@example.com"}
+    ],
+    "saml_accounts": [], "enterprise_accounts": [],
+    "organization_memberships": [{"id": "orgmem_inv2", "role": "org:member", "organization": {"id": "org_inv1", "name": "Northwind Labs", "slug": "northwind-labs"}}],
+    "public_metadata": {"plan": "team", "beta": true},
+    "banned": false, "locked": false
+  },
+  {
+    "id": "user_inv4003", "object": "user", "first_name": "Sol", "last_name": "Invented",
+    "primary_email_address_id": "idn_inv5",
+    "email_addresses": [{"id": "idn_inv5", "email_address": "sol.invented@contoso.test", "verification": {"status": "verified", "strategy": "saml"}}],
+    "password_enabled": false, "two_factor_enabled": false, "totp_enabled": false, "backup_code_enabled": false,
+    "external_accounts": [],
+    "saml_accounts": [{"id": "samlacc_inv1", "object": "saml_account", "provider": "saml_okta", "active": true, "email_address": "sol.invented@contoso.test"}],
+    "enterprise_accounts": [{"id": "samlacc_inv1", "object": "enterprise_account", "protocol": "saml", "provider": "saml_okta", "active": true, "email_address": "sol.invented@contoso.test"}],
+    "organization_memberships": [{"id": "orgmem_inv3", "role": "org:member", "organization": {"id": "org_inv2", "name": "Contoso", "slug": "contoso"}}],
+    "banned": false, "locked": false
+  },
+  {
+    "id": "user_inv4004", "object": "user", "first_name": "Tam", "last_name": "Madeup",
+    "primary_email_address_id": "idn_inv6",
+    "email_addresses": [{"id": "idn_inv6", "email_address": "tam.madeup@example.org", "verification": {"status": "unverified", "strategy": "email_code"}}],
+    "password_enabled": false, "two_factor_enabled": false, "totp_enabled": false, "backup_code_enabled": false,
+    "external_accounts": [], "saml_accounts": [], "enterprise_accounts": [], "organization_memberships": [],
+    "banned": true, "locked": false
+  }
+]

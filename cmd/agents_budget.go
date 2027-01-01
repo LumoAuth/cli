@@ -69,8 +69,7 @@ agent over a limit gets no new token and its API calls are refused until the
 period ends. max_steps and timeout_seconds are only stored: the agent reads
 them from UserInfo and its own code must respect them.
 
-A new or a higher limit needs the Agent budgets feature of the plan.
-Lowering and removing limits work on every plan.`,
+Budgets are part of every plan.`,
 }
 
 // readBudget reads the agent's stored budget policy.

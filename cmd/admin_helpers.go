@@ -60,6 +60,17 @@ type saidOtherwise struct {
 func (e *saidOtherwise) Error() string { return e.text }
 func (e *saidOtherwise) Unwrap() error { return e.refusal }
 
+// ownHintError is an error with the hint of the command that returned it.
+// The hint replaces the general hint of the refusal underneath, for a
+// refusal where the command can name the exact next step.
+type ownHintError struct {
+	err  error
+	hint string
+}
+
+func (e *ownHintError) Error() string { return e.err.Error() }
+func (e *ownHintError) Unwrap() error { return e.err }
+
 // listRows reads the `data` list of a list answer.
 func listRows(resp json.RawMessage) ([]map[string]interface{}, error) {
 	var parsed struct {

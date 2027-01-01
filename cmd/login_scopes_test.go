@@ -160,13 +160,13 @@ func TestAppsListShowsTheClientType(t *testing.T) {
 	}
 }
 
-func TestDevStartSaysWhenTheLifetimeIsShortened(t *testing.T) {
+func TestSandboxStartSaysWhenTheLifetimeIsShortened(t *testing.T) {
 	const week = `{"data":{"slug":"sandbox-a","created_at":"2026-12-01T10:00:00+00:00","expires_at":"2026-12-08T10:00:01+00:00"}}`
 	run := func(args ...string) (string, string) {
 		old := os.Stderr
 		r, w, _ := os.Pipe()
 		os.Stderr = w
-		stdout, _, err := runAgainstFakeServer(t, 201, week, append([]string{"dev", "start"}, args...)...)
+		stdout, _, err := runAgainstFakeServer(t, 201, week, append([]string{"sandbox", "start"}, args...)...)
 		w.Close()
 		os.Stderr = old
 		stderr, _ := io.ReadAll(r)

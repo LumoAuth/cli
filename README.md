@@ -9,8 +9,8 @@
 
 # LumoAuth CLI
 
-**Run your LumoAuth organization from the terminal with `lumo`.**<br>
-Users, roles, OAuth apps, AI agents, MCP servers, webhooks, audit logs and MFA policy, with JSON output for scripts and coding agents.
+**Control what your agents may do, and run your LumoAuth organization, from the terminal with `lumo`.**<br>
+AI agents, MCP servers, approvals, limits and records, then users, roles, OAuth apps, webhooks, audit logs and MFA policy. JSON output for scripts and coding agents.
 
 [![Release](https://img.shields.io/github/v/release/LumoAuth/cli?label=release&color=111)](https://github.com/LumoAuth/cli/releases/latest)
 [![Go](https://img.shields.io/github/go-mod/go-version/LumoAuth/cli?color=111)](go.mod)
@@ -78,22 +78,25 @@ Every command has the form `lumo <resource> <verb>`. Some common tasks:
 
 | To | Run |
 |---|---|
-| Find a user | `lumo users list --search jane` |
-| See your next step, and why LumoAuth refused a request | `lumo next` |
-| See the security findings that need your attention | `lumo attention` |
-| Let a user who lost their phone sign in and enroll a new factor | `lumo users tap jane@acme.com --reason "Lost phone; verified by video call"` |
-| Require MFA, with 14 days for people to enroll | `lumo mfa policy set --requirement required --grace-days 14` |
-| See how many people use each MFA factor | `lumo mfa coverage` |
+| Start a Next.js agent that asks LumoAuth before it acts | `lumo init --framework next-agent` |
+| Start an MCP server behind LumoAuth, in TypeScript or Python | `lumo init --framework mcp-ts` or `lumo init --framework mcp-python` |
 | Give an AI agent an identity without a stored secret | `lumo agents enroll --name "Support bot" --capabilities tickets:read` |
-| Check the authorization of an MCP server from the outside | `lumo mcp doctor https://mcp.example.com/mcp` |
+| Check the authorization of any MCP server from the outside, without an account | `lumo mcp doctor https://mcp.example.com/mcp` |
 | Call an MCP server with an agent's token | `lumo mcp test <server-id> <agent-id>` |
 | Review the tools of an MCP server that wait for approval | `lumo mcp tools approve <server-id>` |
 | Let each agent make at most 10 refunds per hour | `lumo limits set --action payments:refund --max-count 10 --window hour` |
 | Check a signed export of action records on your own computer | `lumo records verify action-records.json` |
 | Prove that the kill switch stops an agent | `lumo agents kill-switch test` |
+| See your next step, and why LumoAuth refused a request | `lumo next` |
+| See the security findings that need your attention | `lumo attention` |
+| See what a user export of Auth0 or Clerk holds, without an account | `lumo migrate assess --from auth0 --file users.json` |
+| Find a user | `lumo users list --search jane` |
+| Let a user who lost their phone sign in and enroll a new factor | `lumo users tap jane@acme.com --reason "Lost phone; verified by video call"` |
+| Require MFA, with 14 days for people to enroll | `lumo mfa policy set --requirement required --grace-days 14` |
+| See how many people use each MFA factor | `lumo mfa coverage` |
 | Send live webhook events to your laptop | `lumo tunnel --to http://localhost:3000/webhooks` |
 | Send a failed webhook delivery again | `lumo webhooks deliveries replay <webhook-id> <delivery-id>` |
-| Start a throwaway organization for a pull request | `lumo dev start --name pr-1234 --ttl-hours 24` |
+| Start a sandbox organization for a pull request | `lumo sandbox start --name pr-1234 --ttl-hours 24` |
 | Start a Next.js app that signs in with your organization | `lumo init --framework next` |
 | Check an Auth0 export before you import it | `lumo migrate auth0 --file users.json --dry-run` |
 | Export the October audit log as CSV | `lumo logs export --export-format csv --from 2026-10-01 --to 2026-10-31` |
@@ -102,6 +105,13 @@ Every command has the form `lumo <resource> <verb>`. Some common tasks:
 
 > [!TIP]
 > Do you use a coding agent? Install the [`lumoauth-cli`](https://github.com/lumoauth/agent-skills/tree/main/skills/lumoauth-cli) skill with `npx skills add lumoauth/agent-skills --skill lumoauth-cli`. It teaches Claude Code, Cursor, Codex and other agents every `lumo` command, the JSON output and the exit codes.
+
+### Two commands that need no account
+
+Two commands work before you sign up. They need no `lumo login`, no API key and no organization.
+
+- **`lumo mcp doctor <url>`** checks the authorization of an MCP server from the outside, as a client meets it. The server can be of any vendor. See [`mcp`](#mcp--mcp-servers).
+- **`lumo migrate assess --from auth0|clerk --file <export>`** reads a user export of your identity provider and reports what it holds. It sends no request and writes no file. See [`migrate`](#migrate--assess-an-export-or-import-users).
 
 ## How `lumo` works with you
 
@@ -417,20 +427,16 @@ lumo config set org_id acme-corp
 
 ## Commands
 
-Every command has the form `lumo <resource> <verb>`. For the full list, run `lumo --help` or `lumo <resource> --help`.
+Every command has the form `lumo <resource> <verb>`. For the full list, run `lumo --help` or `lumo <resource> --help`. `lumo --help` lists the commands in four groups, and the table below uses the same groups. The sections after it are ordered by task.
 
 [Session and setup](#session-and-setup) · [Developer loop](#developer-loop) · [Organization](#organization) · [People and access](#people-and-access) · [Apps and agents](#apps-and-agents) · [Events](#events) · [Migration](#migration) · [Raw API access](#raw-api-access)
 
-| Area | Commands |
+| Group in `lumo --help` | Commands |
 |---|---|
-| Session and setup | [`login`](#login--logout--whoami) · `logout` · `whoami` · [`doctor`](#doctor) · [`next`](#next--your-next-step) · [`profile`](#profile--named-credential-profiles) · [`config`](#config-file-format) · [`upgrade`](#upgrade) · [`completion`](#shell-completions) |
-| Developer loop | [`dev`](#dev--sandbox-organizations) · [`tunnel`](#tunnel--forward-webhooks-to-localhost) · [`init`](#init--create-a-starter-project) |
-| Organization | [`org`](#org--organization-profile-and-settings) · [`settings`](#settings) · [`mfa`](#mfa--mfa-policy-and-coverage) · [`attention`](#attention--security-findings) · [`social`](#social--social-login-providers) |
-| People and access | [`users`](#users) · [`identities`](#federated-identities-saml--openid-connect--ldap) · [`roles`](#roles) · [`groups`](#groups) · [`permissions`](#permissions) |
-| Apps and agents | [`apps`](#apps--oauth-applications) · [`agents`](#agents--ai-agents) · [`mcp`](#mcp--mcp-servers) · [`sessions` / `tokens`](#sessions--tokens) |
-| Events | [`webhooks`](#webhooks) · [`logs`](#logs--audit-logs) |
-| Migration | [`migrate`](#migrate--import-from-auth0) |
-| Raw API access | [`api`](#api) |
+| Agents and tools | [`agents`](#agents--ai-agents) · [`mcp`](#mcp--mcp-servers) · `approvals` · `limits` · `records` · `jit` · `tether` · [`next`](#next--your-next-step) · [`attention`](#attention--security-findings) · [`init`](#init--create-a-starter-project) |
+| People and applications | [`users`](#users) · [`groups`](#groups) · [`roles`](#roles) · [`permissions`](#permissions) · [`identities`](#federated-identities-saml--openid-connect--ldap) · [`apps`](#apps--oauth-applications) · [`sessions` / `tokens`](#sessions--tokens) · [`mfa`](#mfa--mfa-policy-and-coverage) · [`social`](#social--social-login-providers) |
+| Organization | [`org`](#org--organization-profile-and-settings) · [`settings`](#settings) · [`logs`](#logs--audit-logs) · [`webhooks`](#webhooks) · [`tunnel`](#tunnel--forward-webhooks-to-localhost) · [`sandbox`](#sandbox--sandbox-organizations) · [`migrate`](#migrate--assess-an-export-or-import-users) · [`api`](#api) |
+| This tool | [`login`](#login--logout--whoami) · `logout` · `whoami` · [`doctor`](#doctor) · [`profile`](#profile--named-credential-profiles) · [`config`](#config-file-format) · [`upgrade`](#upgrade) · [`completion`](#shell-completions) |
 
 ### Global flags
 
@@ -510,23 +516,33 @@ lumo upgrade [--check] [--exec]
 
 ### Developer loop
 
-Try a change in a throwaway organization, receive webhooks on your laptop and start a new app.
+Try a change in a sandbox organization, receive webhooks on your laptop and start a new app.
 
-#### `dev` — Sandbox organizations
+#### `sandbox` — Sandbox organizations
 
 ```bash
-lumo dev start [--name pr-1234] [--ttl-hours 24]
-lumo dev list
-lumo dev stop sandbox-pr-1234-7a3b21
+lumo sandbox start [--name pr-1234] [--ttl-hours 24]
+lumo sandbox list
+lumo sandbox stop sandbox-pr-1234-7a3b21
 ```
 
-A sandbox is a separate organization with its own slug. Use it for branch previews, pull request environments or experiments. Each sandbox has a time to live: 24 hours by default, 7 days (168 hours) at most. For a longer `--ttl-hours`, `lumo dev start` says that the sandbox ends after 168 hours. A daily cleanup job deletes each sandbox after its time to live ends.
+A sandbox is a separate organization with its own slug. Use it for branch previews, pull request environments or experiments. Each sandbox has a time to live: 24 hours by default, 7 days (168 hours) at most. For a longer `--ttl-hours`, `lumo sandbox start` says that the sandbox ends after 168 hours. A daily cleanup job deletes each sandbox after its time to live ends.
 
-`lumo dev start` prints the slug of the sandbox. A new sandbox holds an administrator role, a signing key, a Starter App client and one API key that can administer it. It holds no user who can sign in, and your own login or API key does not reach into it. `lumo dev start` saves the sandbox's API key as a profile that is named after the sandbox, so every command works when you pass `--org <sandbox-slug>` (for example `lumo --org <sandbox-slug> users create --email dev@example.com`). With `-o json` the command prints the server's answer, which contains the key once in `data.api_key`. To delete a sandbox early, run `lumo dev stop`, which also removes the saved key. Only its owner, the user who created it, can delete it.
+`lumo sandbox start` prints the slug of the sandbox. A new sandbox holds an administrator role, a signing key, a Starter App client and one API key that can administer it. It holds no user who can sign in, and your own login or API key does not reach into it. `lumo sandbox start` saves the sandbox's API key as a profile that is named after the sandbox, so every command works when you pass `--org <sandbox-slug>` (for example `lumo --org <sandbox-slug> users create --email dev@example.com`). With `-o json` the command prints the server's answer, which contains the key once in `data.api_key`. To delete a sandbox early, run `lumo sandbox stop`, which also removes the saved key. Only its owner, the user who created it, can delete it.
 
 A sandbox uses the plan of the organization that created it and cannot create sandboxes itself.
 
-To start sandboxes, your organization needs the **Developer sandboxes** add-on ($199/month, Business plan only, up to 10 live sandboxes for each owner). Without the add-on, `dev start` fails with `403 feature_not_in_plan`, and `lumo` prints the billing page where an administrator can add it. `dev list` and `dev stop` work without the add-on, so you can always delete existing sandboxes.
+To start sandboxes, your organization needs the **Developer sandboxes** add-on ($199/month, Business plan only, up to 10 live sandboxes for each owner). Without the add-on, `sandbox start` fails with `403 feature_not_in_plan`, and `lumo` prints the billing page where an administrator can add it. `sandbox list` and `sandbox stop` work without the add-on, so you can always delete existing sandboxes.
+
+The command was named `lumo dev`. The old name still works with the same sub-commands and flags. It prints one line on standard error that names the new command, and `lumo --help` does not list it:
+
+```console
+$ lumo dev list
+Note: 'lumo dev list' is now 'lumo sandbox list'. The old name still works.
+No active sandboxes.
+```
+
+`npx lumoauth dev` is another tool: it protects an MCP server on your own computer and needs no sandbox.
 
 #### `tunnel` — Forward webhooks to localhost
 
@@ -549,28 +565,64 @@ The stream has no time limit of its own. The server ends each stream after 10 mi
 #### `init` — Create a starter project
 
 ```bash
+lumo init                                  # on a terminal: choose from a list, Enter takes next-agent
+lumo init --framework next-agent [--dir ./my-agent] [--org acme-corp]
+lumo init --framework mcp-ts
+lumo init --framework mcp-python
+lumo init --framework agent
 lumo init --framework next [--dir ./my-app] [--org acme-corp] [--client-id lumo_...] [--sdk-path ~/src/lumoauth]
 lumo init --framework express
 lumo init --framework fastapi
 lumo init --framework go
-lumo init --framework agent
 ```
 
-`lumo init` creates a small project that already works with your organization. Its `.env` file has the organization slug and the base URL that the other commands use (see [Configuration precedence](#configuration-precedence)). With `--client-id`, it also has the OAuth client ID.
+`lumo init` creates a small project that already works with your organization. Its environment file has the organization slug and the base URL that the other commands use (see [Configuration precedence](#configuration-precedence)). With `--client-id`, a sign-in starter also has the OAuth client ID.
+
+The list and the help show the starters for agents and MCP servers first. Without `--framework`, `lumo init` asks on a terminal, and Enter takes `next-agent`.
 
 | Framework | What you get |
 |---|---|
+| `next-agent` | A Next.js agent in TypeScript. A person signs in, and the agent asks LumoAuth before each action. LumoAuth answers allowed, blocked, or ask a person |
+| `mcp-ts` | An MCP server in TypeScript (Express and the MCP TypeScript SDK) with two tools, protected by `@lumoauth/mcp` |
+| `mcp-python` | An MCP server in Python (FastMCP) with four tools, protected by `lumoauth-fastmcp` |
+| `agent` | A Python agent with no stored secret. It signs in with the key of `lumo agents enroll`, asks LumoAuth about two actions, and ends at the one that LumoAuth refuses |
 | `next` | Next.js 16 (App Router) and `@lumoauth/nextjs`, with `<SignIn />` and `<UserButton />` in place |
 | `express` | Express and the `@lumoauth/express` middleware, with a session cookie and a `requireAuth` example |
 | `fastapi` | FastAPI and the `lumoauth.fastapi` router, with a `get_current_user` dependency |
 | `go` | Go (chi) and the `lumo-auth-go` middleware (`github.com/lumoauth/lumo-auth-go/v3`), with an encrypted session cookie and a `RequireAuth` example |
-| `agent` | A Python agent with no stored secret. It signs in with the key of `lumo agents enroll`, asks LumoAuth about two actions, and ends at the one that LumoAuth refuses |
 
-The project installs the SDK from its public registry: npm, PyPI or the Go proxy. To work on the SDK itself, pass `--sdk-path` or set `LUMOAUTH_SDK_PATH`. Point it at a LumoAuth source checkout, the folder that holds `sdk-js`, `sdk-python` and `sdk-go`. The project then installs the SDK from those local sources.
+`next-agent`, `mcp-ts` and `mcp-python` are copies of the starters at [examples.lumoauth.dev/starters](https://examples.lumoauth.dev/starters/). `lumo init` writes the organization and the address of LumoAuth into `.env.example` and into the file that the project reads: `.env`, or `.env.local` for `next-agent`. These three starters need no OAuth client ID from `lumo init`. The README of each project names what it needs from the portal.
+
+For `next-agent`, the next step is `npx lumoauth init` in the folder of the project. It reads the organization from `.env.local`, registers the agent, and adds the other entries.
+
+```console
+$ lumo init --framework mcp-ts --dir invoices --org acme-corp
+ok     .env
+ok     .env.example
+ok     README.md
+ok     .gitignore
+ok     package.json
+ok     src/server.ts
+ok     tsconfig.json
+
+✓ Scaffolded MCP server in TypeScript (Express + MCP TypeScript SDK) behind LumoAuth
+  Wrote 7 file(s), skipped 0 in /home/jane/src/invoices
+
+  LumoAuth packages: from the package registry.
+
+Next steps:
+  1. Register the server and create its key (README.md, "Register the server"), or:
+     lumo mcp servers create --org acme-corp --name Invoices --resource-uri http://localhost:3000/mcp --scopes invoices:read --basic-scopes invoices:read --tool-preset read_everyone --issue-server-key
+  2. Set LUMOAUTH_MCP_SERVER_ID and LUMOAUTH_MCP_SERVER_KEY in .env. The organization and the address of LumoAuth are set.
+  3. cd invoices && npm install && npm run dev
+  4. Check it from the outside: lumo mcp doctor http://localhost:3000/mcp
+```
+
+The other starters install the SDK from its public registry: npm, PyPI or the Go proxy. To work on the SDK itself, pass `--sdk-path` or set `LUMOAUTH_SDK_PATH`. Point it at a LumoAuth source checkout, the folder that holds `sdk-js`, `sdk-python` and `sdk-go`. The project then installs the SDK from those local sources. The three starters from the examples always install the published packages.
 
 `lumo init` does not change existing files unless you pass `--force`.
 
-The Starter App of your organization already allows the addresses of every starter: the redirect URI `http://localhost:3000/auth/callback`, and the post-logout redirect URI `http://localhost:3000/`, so that **Sign out** comes back to the app. Register both on an OAuth client of your own. The README of each starter shows where.
+The Starter App of your organization already allows the addresses of the sign-in starters (`next`, `express`, `fastapi`, `go`): the redirect URI `http://localhost:3000/auth/callback`, and the post-logout redirect URI `http://localhost:3000/`, so that **Sign out** comes back to the app. Register both on an OAuth client of your own. The README of each starter shows where.
 
 Another site cannot sign a person out of the Express, FastAPI and Go starters: a link there leads to a page that asks first, and a form there gets `403`.
 
@@ -805,6 +857,7 @@ lumo agents deactivate <id>   # status inactive (POST /agents/{id}/deactivate)
 lumo agents enable <id>       # back to active (alias: activate)
 lumo agents rotate-credentials <id> [--key-expires-in-days 90 | --key-expires-at 2027-03-31 | --key-never-expires]
 lumo agents token <id> [--ttl 3600] [--scopes a,b] [--resource https://mcp.example.com/mcp]   # get a bearer token for a test
+lumo agents identity-providers list|show|add|update|remove               # users from your identity provider, see below
 ```
 
 `agents enroll` gives an agent an identity without an API key or a client secret. The machine creates a key pair. The command prints a link, a code and the fingerprint of the key. A person who is signed in to the organization opens the link, compares the fingerprint and approves. The private key stays in a file under `~/.lumoauth/agents/` that only your account can read, and `lumo` never prints it. The tokens of an enrolled agent are bound to a key (DPoP).
@@ -826,6 +879,76 @@ The effect of the flag depends on the command:
 - On `create --type api_key`, it sets the lifetime of the new agent's key. Without a flag, the key expires after 180 days.
 - On `update`, it changes the lifetime of the current key.
 - On `rotate-credentials`, it sets the lifetime of the new key. Without a flag, the new key keeps the current expiry date. If that date is in the past, the new key gets 180 days.
+
+#### `agents identity-providers` — users from your identity provider
+
+Your users keep signing in with the identity provider that you already have, for example Clerk, Auth0 or Supabase. A registration tells LumoAuth to accept a token of that provider as proof of the user that an agent acts for. The agent exchanges the token at the token endpoint of your organization (OAuth token exchange, RFC 8693). It gets a LumoAuth access token that names the user as `sub` and the agent as `act`. No user is moved and no password changes. The feature is called **Users from your identity provider**, and the guide is at [docs.lumoauth.dev/agents/users-from-your-identity-provider](https://docs.lumoauth.dev/agents/users-from-your-identity-provider).
+
+```bash
+lumo agents identity-providers list
+lumo agents identity-providers show <id>
+lumo agents identity-providers add --preset clerk|auth0|supabase|firebase|cognito|entra|okta|custom --issuer <iss> \
+  --audience <aud> --scope <scope> [--agent <agent-id>] [--name "Acme sign-in"] \
+  [--jwks-uri <url> | --jwks-file <file> | --keys-from-metadata] \
+  [--authorized-party <azp>] [--required-claim <claim>=<value>] \
+  [--max-token-age 600] [--token-lifetime 900] [--max-users 1000] [--display-claim email] [--disabled]
+lumo agents identity-providers update <id> [--add-agent <agent-id>] [--remove-agent <agent-id>] [--no-agents] \
+  [--enable | --disable] [--clear-authorized-parties] [--clear-required-claims]   # and every flag of add but --preset and --disabled
+lumo agents identity-providers remove <id> [--yes]
+```
+
+The group also answers to `lumo agents idp`. A registration has an id, which is the number in the first column of `list`.
+
+```console
+$ lumo agents identity-providers add --preset clerk --issuer https://clerk.acme.com \
+    --audience https://api.acme.com --agent agt_c8ed16883d441af8 --scope tickets:read
+✓ Identity provider 10 registered: Clerk
+  Issuer:       https://clerk.acme.com
+  Keys:         https://clerk.acme.com/.well-known/jwks.json
+  Audiences:    https://api.acme.com
+  Agents:       agt_c8ed16883d441af8
+  Scopes:       tickets:read
+About Clerk tokens:
+  - Register the Frontend API URL of your Clerk instance as the issuer. Copy the "iss" value of one of your session tokens.
+  - A default Clerk session token has no "aud" claim. Create a JWT template in Clerk that sets "aud", and send a token made from that template.
+  - Clerk session tokens live for 60 seconds. Exchange the token at once.
+
+$ lumo agents identity-providers list
+ID  NAME   ISSUER                  KEYS      AGENTS  USERS  ENABLED
+──  ─────  ──────────────────────  ────────  ──────  ─────  ───────
+10  Clerk  https://clerk.acme.com  jwks uri  1       0      yes
+```
+
+What `add` needs:
+
+- **`--issuer`** is the `iss` value of your tokens, character for character. A slash at the end counts.
+- **The keys** that sign the tokens. A preset fills the JWKS address from the issuer, so most registrations need no key flag. `firebase` and `custom` have no such address: give `--jwks-uri`, `--jwks-file` (a file with a JWKS of public keys, `-` for standard input) or `--keys-from-metadata` (LumoAuth reads the address from the OpenID Connect metadata of the issuer). A key flag always comes before the address of the preset.
+- **`--audience`**, at least one. LumoAuth refuses a token without `aud`, and it compares the whole string. Repeat the flag for a second audience.
+- **`--agent`**: the agents that may exchange a token of this provider. Each agent also needs **Act on behalf of users** switched on. Without `--agent` the registration is stored and no agent can use it yet.
+- **`--scope`**, at least one: the most that an agent gets for such a user. The agent's own capabilities still limit each token. A wildcard is not accepted.
+
+A preset also prints what to know about the tokens of that provider, for example that a default Clerk session token has no `aud` claim. `lumo agents identity-providers add --help` lists each preset with the form of its issuer.
+
+`update` changes only the parts that you name. A list flag replaces the whole list, so `--audience` with one value leaves one audience. `--add-agent` and `--remove-agent` change one agent and keep the others. A change of the keys, the audiences, the authorized parties, the required claims or the scopes ends the tokens that agents hold for the users of the provider, and so does `--disable`. Taking an agent off the list ends the tokens that this agent holds for them. The command prints how many tokens it ended.
+
+`remove` ends the tokens that agents hold for the users of the provider. The accounts that LumoAuth created for those users stay in the users list, and a later registration of the same issuer starts with new accounts. To stop the exchange and keep the registration, use `update <id> --disable`. On a terminal `remove` shows the registration and asks first. In a script it needs `--yes`.
+
+> [!IMPORTANT]
+> `add`, `update` and `remove` need an organization [API key](#use-an-api-key-in-ci-and-scripts) with the scope `admin:external-users:write`. For a signed-in person the server asks for a sign-in in the last 10 minutes, and a `lumo login` token does not state when the person signed in. The server answers such a token with `401 insufficient_user_authentication`. A stored sign-in comes before an API key, so run `lumo logout` first. `list` and `show` work with an API key and with a `lumo login` token that has the scope `admin:external-users:read`.
+
+The plan of the organization sets how many identity providers it can have registered at one time. At the limit, `add` and `update --enable` change nothing and say the number:
+
+```text
+Error: The plan of this organization includes 1 registered identity provider, and 1 is registered. Nothing was registered.
+Hint:  Remove a registration that you no longer use with 'lumo agents identity-providers remove', or see what each plan includes at https://app.lumoauth.dev/orgs/acme/portal/billing
+```
+
+When the server refuses a value, the command names the flag to correct:
+
+```text
+Error: The agent "Invoice Reconciliation Agent" may not act on behalf of users. Switch that on for the agent first. (HTTP 400 invalid_request)
+  Next: correct --agent and run the command again. Nothing was registered.
+```
 
 #### `mcp` — MCP servers
 
@@ -861,7 +984,32 @@ A server that does not speak 2026-07-28 refuses that request. A server on `@mode
 
 `mcp doctor --interactive` signs you in through the browser. Without `--client-id` it uses the client that your LumoAuth organization publishes for the CLI (`lumoauth_cli_client_id` in the metadata of the authorization server, a Client ID Metadata Document with loopback redirect addresses). It uses that client only when its address belongs to the authorization server itself.
 
-`mcp doctor` checks an MCP server as a client meets it. It checks the `401` and its `WWW-Authenticate` header, the protected resource metadata, the authorization server, client registration, DPoP, the token, and the calls that the server must refuse. It names the first step that fails with the fix. It exits with status 1 when a check fails, and `--json` prints the same result. The report ends with the clients (Claude Code, Claude.ai connectors, ChatGPT connectors, Cursor, VS Code with Copilot, Windsurf, Codex) and whether the settings of the server fit each one. Every statement about a client names a test or the documentation of the client. The data is in `cmd/mcp_clients.json`.
+`mcp doctor` checks an MCP server as a client meets it. It needs no LumoAuth account and no `lumo login`, and the server can be of any vendor, with any authorization server. It checks the `401` and its `WWW-Authenticate` header, the protected resource metadata, the authorization server, client registration, DPoP, the token, and the calls that the server must refuse. It names the first step that fails with the fix. It exits with status 1 when a check fails, and `--json` prints the same result.
+
+Without a token source, the doctor runs every check that needs no credential. That includes three calls that the server must refuse: a random token, a token without a signature and a token that a foreign key signed. The checks that need a real token are reported as skipped. `--interactive` gets one through the browser, at the authorization server of the MCP server. `--agent` gets one for a server behind LumoAuth.
+
+```console
+$ lumo mcp doctor http://localhost:8787/mcp
+MCP server http://localhost:8787/mcp
+
+Address
+  ✓ The server answers at this address
+      HTTP 200 to a request without a token.
+
+Without a token
+  ✗ A call without a token is refused
+      The server answered tools/list without any token. Anybody who can reach the address can call it.
+      → Check the token before the request reaches a tool. The LumoAuth packages do it for every request: lumoauth-fastmcp (LumoAuthProvider) in Python, @lumoauth/mcp (auth.protect()) in TypeScript, or 'npx lumoauth secure' in front of a server whose code stays as it is.
+
+1 passed, 1 failed, 0 warnings, 0 skipped
+
+First problem (security): A call without a token is refused
+  The server answered tools/list without any token. Anybody who can reach the address can call it.
+  Fix: Check the token before the request reaches a tool. The LumoAuth packages do it for every request: lumoauth-fastmcp (LumoAuthProvider) in Python, @lumoauth/mcp (auth.protect()) in TypeScript, or 'npx lumoauth secure' in front of a server whose code stays as it is.
+  See: MCP authorization; RFC 6750 §3
+```
+
+`npx lumoauth check <url>` of the npm package [`lumoauth`](https://www.npmjs.com/package/lumoauth) runs the same checks without a token, for a person who has Node.js and not this CLI. The report ends with the clients (Claude Code, Claude.ai connectors, ChatGPT connectors, Cursor, VS Code with Copilot, Windsurf, Codex) and whether the settings of the server fit each one. Every statement about a client names a test or the documentation of the client. The data is in `cmd/mcp_clients.json`.
 
 Per-tool grants, tool approvals and the stop of an agent are applied by the MCP server, which asks LumoAuth with its server key. `mcp servers key create` (or `--issue-server-key` on `create`) prints the key once, as the line `export LUMOAUTH_MCP_SERVER_KEY=…` on standard output. LumoAuth does not show the key again, and the CLI stores it in none of its files. `mcp servers get` and `mcp doctor` print **Not enforced yet** while the server has no key or never asked LumoAuth with it.
 
@@ -985,11 +1133,13 @@ lumo logs export [--export-format csv|json] [the same filters as logs list]
 
 ### Migration
 
-Move users from another identity provider.
+See what a user export of another identity provider holds, and move its users if you want to.
 
-#### `migrate` — Import from Auth0
+#### `migrate` — Assess an export, or import users
 
 ```bash
+lumo migrate assess --from auth0 --file users.json              # report only: no account, no request, no file
+lumo migrate assess --from clerk --file users.csv --output json
 lumo migrate auth0 --file users.json --dry-run     # read and validate only
 lumo migrate auth0 --file users.json [--concurrent 4] [--limit 100]
 lumo migrate auth0 --file users.json --send-reset  # also send each new user a password-reset email
@@ -998,6 +1148,92 @@ lumo migrate auth0 --file users.json --send-reset  # also send each new user a p
 `lumo migrate auth0` reads an Auth0 bulk user export and creates each user through the Admin API. It skips users whose email already exists, so you can run it again safely. `--concurrent` sets the number of parallel requests (1 to 16). `--limit` stops after that many users, for a migration in stages. `--send-reset` requests a password-reset email for each user that the run creates (one more request per user; the link in the email is short-lived). When the API answers `429`, the importer waits for the time in `Retry-After` and sends the request again, so a large import runs at the rate that the API allows.
 
 `lumo` never copies Auth0 password hashes. Migrated users have no password, and they set one with your organization's first sign-in flow, such as a magic link or a password reset.
+
+`lumo migrate assess` reads a user export of Auth0 or Clerk and reports what it holds. It needs no LumoAuth account and no `lumo login`. It sends no request and writes no file, and the report holds counts only: no name, no email address and no identifier of a person. The report says:
+
+- how many users the file holds, and how many have a verified email address;
+- how they sign in, as far as the file says: with a password, a social provider, an enterprise connection, or without a password;
+- which roles and organizations the file holds;
+- what can be moved to LumoAuth and what cannot. Existing password hashes cannot be imported;
+- the two ways forward. You can keep your identity provider and let LumoAuth control what agents may do for those users: the feature **Users from your identity provider**, which you set up with [`lumo agents identity-providers add`](#agents-identity-providers--users-from-your-identity-provider). Or you can move the users with `lumo migrate`.
+
+Which file to pass:
+
+| `--from` | File |
+|---|---|
+| `auth0` | The JSON file of a bulk user export: the Management API job `POST /api/v2/jobs/users-exports` with `"format": "json"`. The file holds one user per line. A JSON array and the `.gz` file are read too. Export the field `identities` to see how users sign in. The CSV format is not read, because its column titles are chosen in the export. |
+| `clerk` | One of three files, which the command tells apart. The CSV of the Dashboard (**Settings**, **User exports**, **Export users**) says who has a password. `export.json` of `clerk migrate export clerk` holds no sign-in method. The answer of the Backend API's `GET /v1/users`, saved as a JSON array, says how users sign in and holds their organizations and roles. |
+
+```console
+$ lumo migrate assess --from clerk --file clerk-users.json
+Assessment of clerk-users.json
+  Read as: Clerk Backend API users (GET /v1/users), JSON
+  The command sent no request and wrote no file.
+
+Users
+  Users in the file                          4
+  With a verified email address              3
+  With an email address that is not verified 1
+  Without an email address                   0
+  Blocked                                    1
+
+How they sign in
+  Read from the fields password_enabled, external_accounts, enterprise_accounts, saml_accounts, passkeys and web3_wallets. A user with two methods counts in both lines.
+  Password                                   1
+  Social provider                            1
+    oauth_github                             1
+    oauth_google                             1
+  Enterprise connection                      1
+    saml_okta (saml)                         1
+  Passwordless (code or link)                0
+  Passkey                                    1
+  More than one method                       1
+  Not stated                                 1
+  Note: The file does not say how a user without a password, a linked provider, a passkey or a wallet signs in. Such users count as "not stated".
+  With a second factor                       1
+    backup codes                             1
+    totp                                     1
+
+Roles and organizations
+  2 roles in organization_memberships[].role, held by 3 users:
+    org:member                               2
+    org:admin                                1
+  2 organizations in organization_memberships, held by 3 users:
+    northwind-labs                           2
+    contoso                                  1
+  Metadata keys (users that have the key):
+    public_metadata.plan                     2
+    public_metadata.beta                     1
+
+What can be moved to LumoAuth
+  ✓ Email address, and whether it is verified.
+  ✓ Name, username and the blocked state.
+  ✓ The Clerk user id and the metadata, when you send them as traits of the user.
+
+What cannot be moved
+  ✗ Password hashes. LumoAuth has no import for an existing hash, so no password is moved. A moved user sets a new password with "Forgot password?", or signs in without a password (magic link, social login, single sign-on, passkey).
+  ✗ Second factors: authenticator apps, passkeys and recovery codes. Each person enrolls again in LumoAuth.
+  ✗ The link between a user and a social or enterprise provider. Set up the same providers in LumoAuth before these users sign in.
+  ✗ Sessions and refresh tokens. Each person signs in again.
+  ✗ Roles and organizations. 'lumo migrate' creates users only. Create the roles with 'lumo roles create' and assign them with 'lumo users roles'.
+
+Two ways forward
+
+  1. Keep Clerk, and let LumoAuth control what agents may do for these users
+     No user is moved and no password changes. People keep signing in with Clerk. LumoAuth accepts a token of Clerk as proof of the user that an agent acts for. The feature is called "Users from your identity provider", and it is part of every plan.
+       - Register Clerk under "Users from your identity provider": the issuer, its keys, at least one audience, the agents that may use it and the scopes that such a user may carry at most. In the portal, the page has the same name in the menu. With the CLI and an organization API key: lumo agents identity-providers add --preset clerk (see 'lumo agents identity-providers add --help').
+       - Switch on "Act on behalf of users" for each agent of the registration.
+       - Your agent authenticates as itself and exchanges the user's Clerk token at the token endpoint of your organization (OAuth token exchange, RFC 8693). The LumoAuth token that it gets names the user as "sub" and the agent as "act".
+       - The rules, the approvals and the records of LumoAuth then apply to what the agent does for that user. LumoAuth keeps an account for the user that cannot sign in.
+       - The guide: https://docs.lumoauth.dev/agents/users-from-your-identity-provider
+
+  2. Move the users to LumoAuth
+     LumoAuth becomes the place where people sign in. Everything under "What cannot be moved" applies. 'lumo migrate' imports an Auth0 export only. For Clerk users, create each user with the CLI or the Admin API.
+       - lumo login
+       - Create each user with 'lumo users create', or with POST /admin/users from a script.
+```
+
+`--output json` prints the same facts as one JSON object: `users`, `sign_in`, `second_factor`, `roles`, `organizations`, `metadata_keys`, `password_hashes`, `can_move`, `cannot_move` and `ways_forward`.
 
 ### Raw API access
 
@@ -1080,7 +1316,7 @@ it names the missing scope and how to get it.
 ```bash
 #!/bin/bash
 # Start a sandbox organization for a pull request and add test data
-SLUG=$(lumo dev start --name pr-1234 -o json | jq -r '.data.slug')
+SLUG=$(lumo sandbox start --name pr-1234 -o json | jq -r '.data.slug')
 lumo --org "$SLUG" users create --email demo@example.com --name "Demo"
 lumo --org "$SLUG" agents create --name "PR Bot" --type api_key --key-expires-in-days 1
 echo "Sandbox $SLUG ready"
@@ -1151,6 +1387,8 @@ LumoAuth checks scopes for each resource and refuses a call when a scope is miss
 | `mcp tools approve/kind`, `mcp grants set/remove`, `mcp grants preset apply/remove` | `admin:agents:read`, `admin:agents:write` |
 | `limits list/show`, `agents budget show`, `agents stops list/show`, `agents stops rules show` | `admin:agents:read` |
 | `limits set/remove`, `agents budget set/clear`, `agents stops rules set`, `agents kill-switch test` | `admin:agents:read`, `admin:agents:write` |
+| `agents identity-providers list/show` | `admin:external-users:read` |
+| `agents identity-providers add/update/remove` | `admin:external-users:write` in an API key (with `admin:external-users:read` for `--add-agent` and `--remove-agent`). A `lumo login` token is not accepted |
 | `records list/show/export` | `admin:audit:read` (`records verify` needs no sign-in) |
 | `tether` (read) / `tether` (change) | `admin:tether:read` / `admin:tether:read`, `admin:tether:write` |
 | `approvals`, `jit task evaluate` | `jit:approve`, in a sign-in with `lumo login`. An API key is not accepted |
@@ -1179,7 +1417,7 @@ LumoAuth checks scopes for each resource and refuses a call when a scope is miss
 
 **Webhooks do not show up in `lumo tunnel`.** Make sure that you repeat the action that sends the event. Also run `lumo webhooks list` to find *other* webhooks for the same events. LumoAuth delivers each event to every webhook that subscribes to it, so the tunnel and the other webhooks all get it.
 
-**`lumo dev stop` says "does not own this sandbox".** Only the user who created a sandbox can delete it. Ask that teammate to delete it, or wait for the cleanup job to remove it after its time to live.
+**`lumo sandbox stop` says "does not own this sandbox".** Only the user who created a sandbox can delete it. Ask that teammate to delete it, or wait for the cleanup job to remove it after its time to live.
 
 ## Contributing
 
@@ -1190,6 +1428,17 @@ go build -o lumo .
 go test ./...
 gofmt -l .           # prints nothing when the formatting is correct
 ```
+
+The starters `next-agent`, `mcp-ts` and `mcp-python` of `lumo init` have one source: the folders `starters/nextjs-agent`, `starters/typescript-mcp-server` and `starters/fastmcp-server` of the examples repository, the source of [examples.lumoauth.dev](https://examples.lumoauth.dev). Never edit their copies under `cmd/templates/init/`. Change the starter in the examples repository, then copy it:
+
+```bash
+go run ./scripts/sync-starters            # copy all three from ../examples (or from LUMO_EXAMPLES_PATH)
+go run ./scripts/sync-starters --check    # exit 1 and name the files when a copy differs
+```
+
+The script leaves out `starter.json`, lock files and your own `.env` files. It puts placeholders for the organization and the address of LumoAuth into the environment file, and it rewrites the README lines that speak about the examples repository. The test `TestSyncedStartersMatchTheExamplesRepository` fails when a copy and its source differ. It skips when the examples repository is not next to `cli/`. The examples repository is outside this module, so `go test` can answer from its cache after a change there. `--check` and `go test -count=1` always read the files.
+
+A starter whose README names `npx lumoauth init` gets an environment file with the organization and the address only. That command adds the other entries, and it never changes an entry that the file holds.
 
 The tests include a route check: each Admin API path in `cmd/` must exist in the LumoAuth OpenAPI spec. The test reads the spec from `LUMO_OPENAPI_PATH`, or from a checkout of [`LumoAuth/api-clients`](https://github.com/LumoAuth/api-clients) next to `cli/`. Without a spec, the test skips.
 
@@ -1242,10 +1491,11 @@ cli/
 │   ├── next.go                        # `lumo next`, `lumo attention`, the tip of a refused request
 │   ├── profile.go                     # `lumo profile list/use/create/delete/show`
 │   ├── upgrade.go                     # `lumo upgrade` (channel-aware self-update)
-│   ├── dev.go                         # `lumo dev start/stop/list`
+│   ├── sandbox.go                     # `lumo sandbox start/stop/list` (`lumo dev` is the hidden old name)
 │   ├── tunnel.go                      # `lumo tunnel`
 │   ├── init.go                        # `lumo init --framework ...`
 │   ├── templates/init/                # Embedded starter project templates
+│   │   ├── next-agent/, mcp-ts/, mcp-python/   # copies of the examples repository: never edit them here
 │   │   ├── next/
 │   │   ├── express/
 │   │   ├── fastapi/
@@ -1258,9 +1508,12 @@ cli/
 │   ├── mcp_clients.json               # Facts about MCP clients, each with its source and date
 │   ├── approvals.go, mcp_grants.go, agents_budget.go, tether.go
 │   ├── migrate.go                     # `lumo migrate auth0`
+│   ├── migrate_assess.go              # `lumo migrate assess` (reads a file; no request, no write)
 │   ├── route_drift_test.go            # Admin API paths vs the OpenAPI spec
 │   └── api.go                         # Raw API passthrough
+├── scripts/sync-starters/             # Copies the three starters of the examples repository into templates/init
 └── internal/
+    ├── starters/starters.go           # How a starter of the examples becomes a template of `lumo init`
     ├── auth/device_flow.go            # RFC 8628 device flow client
     ├── config/config.go               # Settings (config.yaml)
     ├── config/credentials.go          # Multi-profile tokens (credentials.yaml)

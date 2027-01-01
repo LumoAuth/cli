@@ -36,7 +36,7 @@ var (
 
 func init() {
 	rootCmd.AddCommand(initCmd)
-	initCmd.Flags().StringVar(&initFramework, "framework", "", "Starter to scaffold: agent | next | express | fastapi | go")
+	initCmd.Flags().StringVar(&initFramework, "framework", "", "Starter to create: "+strings.Join(starterOrder, " | "))
 	initCmd.Flags().StringVar(&initDir, "dir", ".", "Target directory (created if missing)")
 	initCmd.Flags().StringVar(&initOrgID, "org", "", "Organization slug to pre-fill in .env (defaults to LUMOAUTH_ORG_ID, then the active profile)")
 	initCmd.Flags().StringVar(&initClientID, "client-id", "", "OAuth client ID to pre-fill in .env (e.g. the Starter App's, from the dashboard Quickstart page)")
@@ -45,28 +45,47 @@ func init() {
 
 var initCmd = &cobra.Command{
 	Use:   "init",
-	Short: "Scaffold a starter project wired to LumoAuth",
-	Long: `Scaffolds a working starter project that can sign in with LumoAuth out of the
-box. Choose a framework with --framework; .env is pre-filled with the org slug
-and base URL from your current credentials (run 'lumo login' first), or pass
---org to override. Pass --client-id to pre-fill the OAuth client ID as well.
+	Short: "Create a starter project: an agent, an MCP server or an app with sign-in",
+	Long: `Creates a small project that works with LumoAuth. Choose a starter with
+--framework, or run the command in a terminal and pick one from the list.
 
-The SDK installs from its public registry (npm / PyPI / the Go proxy). When
-working on the SDK itself, pass --sdk-path (or set LUMOAUTH_SDK_PATH) pointing at
-a LumoAuth source checkout and the starter installs from those local sources.
+Agents and MCP servers:
+  next-agent   Next.js agent in TypeScript: people sign in, and the agent
+               asks LumoAuth before it acts and asks a person for a risky
+               action
+  mcp-ts       MCP server in TypeScript (Express and the MCP TypeScript
+               SDK) that checks each token and each tool call with LumoAuth
+  mcp-python   MCP server in Python (FastMCP) that checks each token and
+               each tool call with LumoAuth
+  agent        A Python agent with an identity and no stored secret: it signs
+               in with the key of 'lumo agents enroll', asks LumoAuth about
+               two actions, and ends at the one that LumoAuth refuses
 
-Available starters:
-  agent     A Python agent with an identity and no stored secret: it signs
-            in with the key of 'lumo agents enroll', asks LumoAuth about
-            two actions, and ends at the one that LumoAuth refuses
-  next      Next.js 16 (App Router) + @lumoauth/nextjs
-  express   Express.js + @lumoauth/express middleware
-  fastapi   FastAPI + lumoauth Python SDK
-  go        Go (chi router) + lumo-auth-go middleware
+Sign-in for an application:
+  next         Next.js 16 (App Router) + @lumoauth/nextjs
+  express      Express.js + @lumoauth/express middleware
+  fastapi      FastAPI + lumoauth Python SDK
+  go           Go (chi router) + lumo-auth-go middleware
 
-The generated project is intentionally minimal — copy what you need into a
-real project, or use it as the starting point. Any existing files in the
-target directory are left alone unless --force is passed.`,
+The environment file is filled with the organization and the address of
+LumoAuth from your current credentials (run 'lumo login' first), or pass
+--org. For the sign-in starters, --client-id fills in the OAuth client ID
+as well. The README.md of each project names the steps that remain.
+
+The starters next-agent, mcp-ts and mcp-python are copies of the folders
+nextjs-agent, typescript-mcp-server and fastmcp-server at
+https://examples.lumoauth.dev/starters/. They install their packages from
+the registry.
+
+The SDK of the other starters installs from its public registry (npm /
+PyPI / the Go proxy). When you work on the SDK itself, pass --sdk-path (or
+set LUMOAUTH_SDK_PATH) with a LumoAuth source checkout, and the starter
+installs from those local sources.
+
+Files that exist in the target directory are kept unless you pass --force.`,
+	Example: `  lumo init --framework next-agent --dir my-agent
+  lumo init --framework mcp-ts --dir invoices-mcp --org acme-corp
+  lumo init --framework mcp-python --dir invoices-mcp`,
 	RunE: runInit,
 }
 
@@ -75,11 +94,29 @@ var initForce bool
 func init() { initCmd.Flags().BoolVar(&initForce, "force", false, "Overwrite existing files") }
 
 var supportedFrameworks = map[string]string{
-	"agent":   "Python agent with a LumoAuth identity and no stored secret",
-	"next":    "Next.js 16 (App Router) + @lumoauth/nextjs",
-	"express": "Express.js + @lumoauth/express middleware",
-	"fastapi": "FastAPI + lumoauth Python SDK",
-	"go":      "Go (chi router) + lumo-auth-go middleware",
+	"next-agent": "Next.js agent in TypeScript that asks LumoAuth before it acts",
+	"mcp-ts":     "MCP server in TypeScript (Express + MCP TypeScript SDK) behind LumoAuth",
+	"mcp-python": "MCP server in Python (FastMCP) behind LumoAuth",
+	"agent":      "Python agent with a LumoAuth identity and no stored secret",
+	"next":       "Next.js 16 (App Router) + @lumoauth/nextjs",
+	"express":    "Express.js + @lumoauth/express middleware",
+	"fastapi":    "FastAPI + lumoauth Python SDK",
+	"go":         "Go (chi router) + lumo-auth-go middleware",
+}
+
+// starterOrder is the order of the list and of the help: the starters for
+// agents and MCP servers first. The first one is the default at the prompt.
+var starterOrder = []string{"next-agent", "mcp-ts", "mcp-python", "agent", "next", "express", "fastapi", "go"}
+
+// syncedStarters are copied from the examples repository (internal/starters).
+// Their README names every step, they take no OAuth client ID from the
+// Starter App, and they install their packages from the registry.
+var syncedStarters = map[string]bool{"next-agent": true, "mcp-ts": true, "mcp-python": true}
+
+// needsNoClientID tells whether `lumo init` leaves the OAuth client alone
+// for a starter.
+func needsNoClientID(framework string) bool {
+	return framework == "agent" || syncedStarters[framework]
 }
 
 func runInit(cmd *cobra.Command, args []string) error {
@@ -87,15 +124,15 @@ func runInit(cmd *cobra.Command, args []string) error {
 		initFramework = askFramework()
 	}
 	if initFramework == "" {
-		fmt.Fprintln(os.Stderr, "Pick a framework with --framework. Available:")
-		for k, v := range supportedFrameworks {
-			fmt.Fprintf(os.Stderr, "  %-8s  %s\n", k, v)
+		fmt.Fprintln(os.Stderr, "Pick a starter with --framework. Available:")
+		for _, name := range starterOrder {
+			fmt.Fprintf(os.Stderr, "  %-10s  %s\n", name, supportedFrameworks[name])
 		}
 		return fmt.Errorf("--framework is required")
 	}
 	desc, ok := supportedFrameworks[initFramework]
 	if !ok {
-		return fmt.Errorf("unknown framework %q. Available: agent, next, express, fastapi, go", initFramework)
+		return fmt.Errorf("unknown framework %q. Available: %s", initFramework, strings.Join(starterOrder, ", "))
 	}
 
 	target, err := filepath.Abs(initDir)
@@ -120,7 +157,7 @@ func runInit(cmd *cobra.Command, args []string) error {
 		orgID = "your-organization-slug"
 	}
 	clientID := initClientID
-	if clientID == "" && initFramework != "agent" && cfg.OrgID != "" {
+	if clientID == "" && !needsNoClientID(initFramework) && cfg.OrgID != "" {
 		if clientID = starterClientID(cfg); clientID != "" {
 			fmt.Fprintf(os.Stderr, "Using the application 'Starter App' of %s (%s).\n", orgID, clientID)
 		}
@@ -141,6 +178,10 @@ func runInit(cmd *cobra.Command, args []string) error {
 		sdkPath = config.Env(config.EnvSDKPath)
 	}
 	var sdk *localSDK
+	if sdkPath != "" && syncedStarters[initFramework] {
+		fmt.Fprintf(os.Stderr, "--sdk-path does not apply to the starter %s: it installs its packages from the registry.\n", initFramework)
+		sdkPath = ""
+	}
 	if sdkPath != "" {
 		if sdk, err = prepareLocalSDK(initFramework, sdkPath, target); err != nil {
 			return err
@@ -215,16 +256,36 @@ func runInit(cmd *cobra.Command, args []string) error {
 	fmt.Fprintln(os.Stderr)
 	if sdk != nil {
 		fmt.Fprintf(os.Stderr, "  LumoAuth SDK: local sources from %s\n", sdk.root)
+	} else if syncedStarters[initFramework] {
+		fmt.Fprintln(os.Stderr, "  LumoAuth packages: from the package registry.")
 	} else {
 		fmt.Fprintln(os.Stderr, "  LumoAuth SDK: package registry. If the install step cannot find the")
 		fmt.Fprintln(os.Stderr, "  LumoAuth packages, re-run with --sdk-path <lumoauth checkout> --force.")
 	}
-	if !clientIDFound && initFramework != "agent" {
+	if !clientIDFound && !needsNoClientID(initFramework) {
 		fmt.Fprintln(os.Stderr, "  Set the OAuth client ID in the .env file before signing in (or re-run with --client-id).")
 	}
 	fmt.Fprintln(os.Stderr)
 	fmt.Fprintln(os.Stderr, "Next steps:")
 	switch initFramework {
+	case "next-agent":
+		fmt.Fprintln(os.Stderr, "  1. cd "+initDir+" && npm install")
+		fmt.Fprintf(os.Stderr, "  2. npx lumoauth init\n     It registers the agent in %s and adds the other settings to %s. You approve the agent in the browser.\n", orgID, starterEnvFile(initFramework))
+		fmt.Fprintln(os.Stderr, "  3. npm run dev, then open http://localhost:3000")
+		fmt.Fprintln(os.Stderr, "  README.md explains each step.")
+	case "mcp-ts":
+		fmt.Fprintln(os.Stderr, "  1. Register the server and create its key (README.md, \"Register the server\"), or:")
+		fmt.Fprintf(os.Stderr, "     lumo mcp servers create --org %s --name Invoices --resource-uri http://localhost:3000/mcp --scopes invoices:read --basic-scopes invoices:read --tool-preset read_everyone --issue-server-key\n", orgID)
+		fmt.Fprintln(os.Stderr, "  2. Set LUMOAUTH_MCP_SERVER_ID and LUMOAUTH_MCP_SERVER_KEY in .env. The organization and the address of LumoAuth are set.")
+		fmt.Fprintln(os.Stderr, "  3. cd "+initDir+" && npm install && npm run dev")
+		fmt.Fprintln(os.Stderr, "  4. Check it from the outside: lumo mcp doctor http://localhost:3000/mcp")
+	case "mcp-python":
+		fmt.Fprintln(os.Stderr, "  1. Register the server and create its key (README.md, \"Register the server\"), or:")
+		fmt.Fprintf(os.Stderr, "     lumo mcp servers create --org %s --name Invoices --resource-uri http://localhost:8000/mcp --scopes mcp:read,invoices:refund --basic-scopes mcp:read --tool-preset read_everyone --issue-server-key\n", orgID)
+		fmt.Fprintln(os.Stderr, "  2. Set LUMOAUTH_MCP_SERVER_ID and LUMOAUTH_MCP_SERVER_KEY in .env. The organization and the address of LumoAuth are set.")
+		fmt.Fprintln(os.Stderr, "  3. cd "+initDir+" && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt")
+		fmt.Fprintln(os.Stderr, "     set -a && source .env && set +a && .venv/bin/python invoices_server.py")
+		fmt.Fprintln(os.Stderr, "  4. Check it from the outside: lumo mcp doctor http://localhost:8000/mcp")
 	case "agent":
 		fmt.Fprintf(os.Stderr, "  lumo agents enroll --org %s --name \"my-first-agent\" --capabilities documents:read\n", orgID)
 		fmt.Fprintln(os.Stderr, "  cd "+initDir+" && python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt && python agent.py")
@@ -246,19 +307,36 @@ func runInit(cmd *cobra.Command, args []string) error {
 }
 
 // askFramework lets a person at a terminal pick a starter by number or name.
-// An empty answer is the first one.
+// An empty answer is the first one: the Next.js agent.
 func askFramework() string {
-	names := []string{"next", "express", "fastapi", "go", "agent"}
 	fmt.Fprintln(os.Stderr, "What are you building?")
-	for i, name := range names {
-		fmt.Fprintf(os.Stderr, "  %d  %-8s %s\n", i+1, name, supportedFrameworks[name])
+	for i, name := range starterOrder {
+		if name == "next" {
+			fmt.Fprintln(os.Stderr, "  Sign-in for an application:")
+		}
+		fmt.Fprintf(os.Stderr, "  %d  %-10s %s\n", i+1, name, supportedFrameworks[name])
 	}
-	answer := strings.TrimSpace(promptString("Number or name [1]: "))
+	return pickStarter(promptString("Number or name [1]: "))
+}
+
+// starterEnvFile names the environment file that a starter reads.
+func starterEnvFile(framework string) string {
+	for _, name := range []string{".env.local", ".env"} {
+		if _, err := fs.Stat(initTemplates, "templates/init/"+framework+"/"+name); err == nil {
+			return name
+		}
+	}
+	return ".env.example"
+}
+
+// pickStarter turns the answer at the prompt into the name of a starter.
+func pickStarter(answer string) string {
+	answer = strings.TrimSpace(answer)
 	if answer == "" {
-		return names[0]
+		return starterOrder[0]
 	}
-	if n, err := strconv.Atoi(answer); err == nil && n >= 1 && n <= len(names) {
-		return names[n-1]
+	if n, err := strconv.Atoi(answer); err == nil && n >= 1 && n <= len(starterOrder) {
+		return starterOrder[n-1]
 	}
 	return answer
 }

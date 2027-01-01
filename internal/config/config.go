@@ -174,7 +174,7 @@ func (c *Config) InheritFromProfile(creds *Credentials) {
 	}
 }
 
-// UseOrgAPIKey switches to the API key that `lumo dev start` stored for the
+// UseOrgAPIKey switches to the API key that `lumo sandbox start` stored for the
 // organization being addressed, when there is one. A key belongs to exactly
 // one organization, so for a sandbox its own key replaces a configured key
 // (LUMOAUTH_API_KEY, --api-key, config.yaml), which can only be another

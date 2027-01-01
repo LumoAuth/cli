@@ -1,0 +1,11 @@
+{
+  "clerkMigrate": 1,
+  "source": "clerk",
+  "exportedAt": "2026-12-30T10:00:00.000Z",
+  "runId": "run_invented",
+  "users": [
+    {"id": "user_inv3001", "primary_email_address": "ned.example@example.com", "first_name": "Ned", "last_name": "Example", "public_metadata": {"plan": "team"}, "created_at": "2025-04-02T10:00:00.000Z"},
+    {"id": "user_inv3002", "primary_email_address": "oz.sample@example.com", "verified_email_addresses": ["oz.second@example.org"], "banned": true, "private_metadata": {"crm_id": "c-17"}},
+    {"id": "user_inv3003", "unverified_email_addresses": ["pat.invented@example.org"], "username": "patinvented"}
+  ]
+}

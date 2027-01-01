@@ -1,0 +1,6 @@
+[
+  {"user_id": "auth0|inv0101", "email": "gil.placeholder@example.com", "email_verified": true},
+  {"user_id": "google-oauth2|inv0102", "email": "hu.nonexistent@example.com", "email_verified": true},
+  {"user_id": "samlp|inv0103", "email": "ivy.imaginary@northwind.test", "email_verified": "true"},
+  {"user_id": "sms|inv0104"}
+]

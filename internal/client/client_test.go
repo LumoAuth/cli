@@ -268,7 +268,7 @@ func TestBillingGateHints(t *testing.T) {
 		t.Fatalf("billing fields not parsed: %+v", apiErr)
 	}
 	h := apiErr.Hint()
-	for _, want := range []string{"Developer sandboxes ($199/month)", "lumo dev start", "/orgs/acme/portal/billing?unlock=dev_sandboxes"} {
+	for _, want := range []string{"Developer sandboxes ($199/month)", "lumo sandbox start", "/orgs/acme/portal/billing?unlock=dev_sandboxes"} {
 		if !strings.Contains(h, want) {
 			t.Fatalf("hint %q lacks %q", h, want)
 		}
@@ -304,5 +304,56 @@ func TestErrorStateIsTheStatusWordOnly(t *testing.T) {
 	e = c.apiError(404, "GET", "https://x.test/orgs/acme/api/v1/admin/users/1", []byte(`{"error":true,"message":"User not found","status":404}`))
 	if e.State != "" || e.Message != "User not found" {
 		t.Errorf("a numeric status is not a state: %q, message %q", e.State, e.Message)
+	}
+}
+
+// The agent features are part of every plan and no add-on holds them. A
+// refusal that names one of them, or the one plan feature of the group,
+// reads as the billing page names it, and never as a key.
+func TestAgentFeatureAndLimitNames(t *testing.T) {
+	features := map[string]string{
+		"jit_permissions":           "just-in-time agent permissions",
+		"approval_channels":         "approval channels",
+		"token_vault":               "the token vault",
+		"delegation_chains":         "agents that act on behalf of users",
+		"external_user_issuers":     "users from your identity provider",
+		"agent_budgets":             "agent budgets",
+		"agent_registries":          "agent registry sync",
+		"agent_trace_integrations":  "agent trace integrations",
+		"caep_dashboard":            "the agent activity dashboard",
+		"agent_approval_separation": "separation of duties for agent approvals",
+	}
+	for key, want := range features {
+		if got := featureLabel(key); got != want {
+			t.Errorf("featureLabel(%q) = %q, want %q", key, got, want)
+		}
+	}
+	limits := map[string]string{
+		"external_user_issuers": "registered identity providers",
+		"agent_approvals":       "requests of this month that wait for a person",
+		"agent_action_limits":   "limit rules for agent actions",
+		"custom_domains":        "custom domains",
+	}
+	for key, want := range limits {
+		if got := limitLabel(key); got != want {
+			t.Errorf("limitLabel(%q) = %q, want %q", key, got, want)
+		}
+	}
+
+	// The server's answer for separation of duties on a plan without it.
+	sep := &APIError{StatusCode: 403, Code: "feature_not_in_plan", Feature: "agent_approval_separation", Upgrade: map[string]string{"plan": "business"}, BaseURL: "https://app.lumoauth.dev", OrgID: "acme"}
+	if h := sep.Hint(); !strings.Contains(h, "does not include separation of duties for agent approvals.") || !strings.Contains(h, "Upgrade to the Business plan at https://app.lumoauth.dev/orgs/acme/portal/billing?unlock=agent_approval_separation") {
+		t.Errorf("hint for separation of duties: %q", h)
+	}
+
+	// The 50 requests a month that wait for a person.
+	limit := &APIError{StatusCode: 403, Code: "plan_limit_reached", Limit: "agent_approvals", Upgrade: map[string]string{"plan": "pro"}, BaseURL: "https://app.lumoauth.dev", OrgID: "acme"}
+	if h := limit.Hint(); !strings.Contains(h, "plan limit for requests of this month that wait for a person.") {
+		t.Errorf("hint for the approval limit: %q", h)
+	}
+
+	// No catalog id names an add-on that does not exist.
+	if got := addonLabel("agent_governance"); strings.Contains(got, "Governance") {
+		t.Errorf("addonLabel still names the removed add-on: %q", got)
 	}
 }

@@ -74,6 +74,11 @@ type APIError struct {
 	Feature string
 	Limit   string
 	Upgrade map[string]string
+	// Included and Current are the numbers of a plan limit refusal: what the
+	// plan includes and what the organization has. Zero when the answer
+	// does not carry them.
+	Included int
+	Current  int
 	// State is the `status` member of an error answer when it is a word:
 	// the state of the object that the request named (for example the
 	// status of a request that no longer waits, with 410 request_not_pending).
@@ -164,6 +169,8 @@ func adminScopeCovers(required []string) bool {
 func (e *APIError) Hint() string {
 	portalKeys := apiKeysURL(e.BaseURL, e.OrgID)
 	switch e.Code {
+	case "insufficient_user_authentication":
+		return "The server asks for a sign-in in the last 10 minutes, and a 'lumo login' token does not state when you signed in. Use an organization API key for this command: run 'lumo logout', then set LUMOAUTH_API_KEY. Create a key with the scope of this command at " + portalKeys
 	case "step_up_required":
 		return "This action needs a fresh MFA check of your own (within 10 minutes). Approve a step_up challenge (POST /orgs/" + orDefault(e.OrgID, "<org>") + "/api/v1/mfa/challenges) and pass its id with --mfa-challenge, or use an organization API key."
 	case "mfa_reset_removed":
@@ -177,7 +184,7 @@ func (e *APIError) Hint() string {
 	case "feature_not_in_plan":
 		return e.billingHint("The organization's plan does not include " + featureLabel(e.Feature) + ".")
 	case "plan_limit_reached":
-		return e.billingHint("The organization is at its plan limit for " + orDefault(strings.ReplaceAll(e.Limit, "_", " "), "this resource") + ".")
+		return e.billingHint("The organization is at its plan limit for " + limitLabel(e.Limit) + ".")
 	}
 	switch e.StatusCode {
 	case 401:
@@ -269,6 +276,11 @@ func (e *APIError) billingHint(what string) string {
 	return fmt.Sprintf("%s %s at %s (an organization admin can do this; it takes effect immediately).", what, unlock, billing)
 }
 
+// BillingURL is the address of the organization's billing page in the portal.
+func BillingURL(baseURL, orgID string) string {
+	return billingURL(baseURL, orgID, "")
+}
+
 func billingURL(baseURL, orgID, unlock string) string {
 	if baseURL == "" {
 		baseURL = "<base-url>"
@@ -288,8 +300,6 @@ func addonLabel(id string) string {
 		return "Developer sandboxes ($199/month)"
 	case "fraud_shield":
 		return "Fraud Shield"
-	case "agent_governance":
-		return "Agent Governance"
 	case "audit_compliance":
 		return "Audit & Compliance"
 	case "fine_grained_authz":
@@ -314,12 +324,62 @@ func planLabel(id string) string {
 	return id
 }
 
+// featureLabel is the customer's name of a feature key, as the billing page
+// shows it (config/billing/catalog.yaml of the server, feature_labels). The
+// agent features below are part of every plan, so a hosted organization
+// gets no refusal for them; the names are here for the one plan feature of
+// the group (separation of duties) and so that no key reaches a person.
 func featureLabel(id string) string {
 	switch id {
 	case "dev_sandboxes":
-		return "ephemeral sandbox organizations (lumo dev start)"
+		return "sandbox organizations (lumo sandbox start)"
+	case "jit_permissions":
+		return "just-in-time agent permissions"
+	case "approval_channels":
+		return "approval channels"
+	case "token_vault":
+		return "the token vault"
+	case "delegation_chains":
+		return "agents that act on behalf of users"
+	case "external_user_issuers":
+		return "users from your identity provider"
+	case "agent_budgets":
+		return "agent budgets"
+	case "agent_registries":
+		return "agent registry sync"
+	case "agent_trace_integrations":
+		return "agent trace integrations"
+	case "caep_dashboard":
+		return "the agent activity dashboard"
+	case "agent_approval_separation":
+		return "separation of duties for agent approvals"
 	case "":
 		return "this feature"
+	}
+	return strings.ReplaceAll(id, "_", " ")
+}
+
+// limitLabel is the customer's name of what a plan limit counts.
+func limitLabel(id string) string {
+	switch id {
+	case "external_user_issuers":
+		return "registered identity providers"
+	case "agent_approvals":
+		return "requests of this month that wait for a person"
+	case "agent_action_limits":
+		return "limit rules for agent actions"
+	case "registered_agents":
+		return "registered agents"
+	case "active_agents":
+		return "active agents of this month"
+	case "mcp_servers":
+		return "MCP servers"
+	case "m2m_tokens":
+		return "machine tokens of this month"
+	case "ask_calls":
+		return "Ask API calls of this month"
+	case "":
+		return "this resource"
 	}
 	return strings.ReplaceAll(id, "_", " ")
 }
@@ -355,7 +415,7 @@ type PaginationMeta struct {
 //     when possible), and target the same org as this request, use the bearer
 //     token. This is the per-user, auditable, revocable session — the right
 //     default whenever we have it.
-//  2. Otherwise an API key (lmk_…): the one `lumo dev start` stored for the
+//  2. Otherwise an API key (lmk_…): the one `lumo sandbox start` stored for the
 //     organization being addressed if it is a sandbox, else the configured
 //     key for scripted use.
 //  3. Otherwise the request is unauthenticated and will fail at validate().
@@ -365,7 +425,7 @@ func New(cfg *config.Config) *Client {
 	// pinned, so commands work without --org or --insecure right after
 	// `lumo login`. Must happen before the transport is built.
 	cfg.InheritFromProfile(creds)
-	// A sandbox from `lumo dev start` is reached with its own stored key.
+	// A sandbox from `lumo sandbox start` is reached with its own stored key.
 	cfg.UseOrgAPIKey()
 	c := &Client{cfg: cfg, httpClient: NewHTTPClient(cfg.Insecure, 30*time.Second), method: AuthNone}
 
@@ -653,7 +713,10 @@ func (c *Client) apiError(status int, method, fullURL string, body []byte) *APIE
 		Feature string            `json:"feature"`
 		Limit   string            `json:"limit"`
 		Upgrade map[string]string `json:"upgrade"`
-		Status  json.RawMessage   `json:"status"`
+		// A number in a limit refusal. Another form stays zero.
+		Included json.RawMessage `json:"included"`
+		Current  json.RawMessage `json:"current"`
+		Status   json.RawMessage `json:"status"`
 	}
 	if err := json.Unmarshal(body, &probe); err != nil {
 		apiErr.Message = strings.TrimSpace(string(body))
@@ -675,6 +738,8 @@ func (c *Client) apiError(status int, method, fullURL string, body []byte) *APIE
 	apiErr.Feature = probe.Feature
 	apiErr.Limit = probe.Limit
 	apiErr.Upgrade = probe.Upgrade
+	_ = json.Unmarshal(probe.Included, &apiErr.Included)
+	_ = json.Unmarshal(probe.Current, &apiErr.Current)
 	_ = json.Unmarshal(probe.Status, &apiErr.State) // a number leaves it empty
 	return apiErr
 }

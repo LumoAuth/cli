@@ -304,7 +304,7 @@ func (d *mcpDoctor) checkChallenge(u *url.URL) bool {
 	if hasResult, _ := rpcOutcome(reply); reply.status >= 200 && reply.status < 300 && hasResult {
 		d.add(mcpDoctorCheck{ID: "challenge.no_token", Step: "challenge", Name: "A call without a token is refused", Status: mcpFail, Security: true,
 			Detail: "The server answered tools/list without any token. Anybody who can reach the address can call it.",
-			Fix:    "Check the token before the request reaches a tool. With the LumoAuth packages: mcp-fastmcp (LumoAuthProvider) or mcp-typescript (requireLumoAuth) do it for every request.",
+			Fix:    "Check the token before the request reaches a tool. The LumoAuth packages do it for every request: lumoauth-fastmcp (LumoAuthProvider) in Python, @lumoauth/mcp (auth.protect()) in TypeScript, or 'npx lumoauth secure' in front of a server whose code stays as it is.",
 			Spec:   "MCP authorization; RFC 6750 §3"})
 		return false
 	}
@@ -458,7 +458,7 @@ func (d *mcpDoctor) checkResourceMetadata(u *url.URL) bool {
 	if len(servers) == 0 {
 		d.add(mcpDoctorCheck{ID: "metadata.authorization_servers", Step: "metadata", Name: "The metadata names an authorization server", Status: mcpFail,
 			Detail: "authorization_servers is missing or empty, so a client cannot find where to sign in.",
-			Fix:    "Add \"authorization_servers\": [\"<issuer>\"] with the issuer of your organization.", Spec: "RFC 9728 §2"})
+			Fix:    "Add \"authorization_servers\": [\"<issuer>\"] with the issuer of the authorization server. For LumoAuth that is the issuer of your organization.", Spec: "RFC 9728 §2"})
 		return false
 	}
 	detail := servers[0]
@@ -505,12 +505,20 @@ func (d *mcpDoctor) checkAuthorizationServer() bool {
 	}
 	var used string
 	var tried []string
+	var unreachable error
+	answered := false
 	for _, candidate := range asMetadataURLs(issuer) {
 		status, doc, err := d.getJSON(candidate)
 		if err != nil || doc == nil {
-			if err != nil {
+			if err != nil && status == 0 {
+				// No HTTP answer at all: the connection or TLS failed.
+				unreachable = err
+				tried = append(tried, candidate+" ("+redactSecrets(err.Error())+")")
+			} else if err != nil {
+				answered = true
 				tried = append(tried, candidate+" ("+redactSecrets(err.Error())+")")
 			} else {
+				answered = true
 				tried = append(tried, fmt.Sprintf("%s (HTTP %d)", candidate, status))
 			}
 			continue
@@ -518,10 +526,19 @@ func (d *mcpDoctor) checkAuthorizationServer() bool {
 		d.as, used = doc, candidate
 		break
 	}
+	if d.as == nil && unreachable != nil && !answered {
+		// The authorization server gave no answer to any request. The cause
+		// is the connection, not the issuer value.
+		detail, fix := transportProblem(unreachable)
+		d.add(mcpDoctorCheck{ID: "as.metadata", Step: "authorization_server", Name: "The authorization server publishes its metadata", Status: mcpFail,
+			Detail: fmt.Sprintf("The authorization server %s could not be reached. %s", issuer, detail),
+			Fix:    fix, Spec: "RFC 8414 §3"})
+		return false
+	}
 	if d.as == nil {
 		d.add(mcpDoctorCheck{ID: "as.metadata", Step: "authorization_server", Name: "The authorization server publishes its metadata", Status: mcpFail,
 			Detail: "No metadata document was found. Tried: " + strings.Join(tried, "; ") + ".",
-			Fix:    "Check the issuer in authorization_servers: it must be the issuer of your organization, without a trailing slash.", Spec: "RFC 8414 §3"})
+			Fix:    "Check the issuer in authorization_servers of the protected resource metadata: it must be the exact issuer of the authorization server. For LumoAuth that is the issuer of your organization, without a trailing slash.", Spec: "RFC 8414 §3"})
 		return false
 	}
 	d.add(mcpDoctorCheck{ID: "as.metadata", Step: "authorization_server", Name: "The authorization server publishes its metadata", Status: mcpPass, Detail: used, Spec: "RFC 8414 §3"})
@@ -609,7 +626,7 @@ func (d *mcpDoctor) checkRegistration() {
 	if d.facts.CIMD != "yes" && d.facts.DCR != "open" {
 		d.add(mcpDoctorCheck{ID: "registration.automatic", Step: "registration", Name: "A client can register without a person", Status: mcpWarn,
 			Detail: "Neither path is open, so every client needs a client id that somebody registers by hand and enters in the client.",
-			Fix:    "Leave Client ID Metadata Documents on (the default in LumoAuth). It needs no open registration endpoint."})
+			Fix:    "Offer Client ID Metadata Documents at the authorization server: they need no open registration endpoint. In LumoAuth they are on by default."})
 	}
 }
 
@@ -855,7 +872,7 @@ func (d *mcpDoctor) refusal(id, name, what, fix, spec string, c *mcpCall) {
 }
 
 func (d *mcpDoctor) checkRefusals() {
-	verifyFix := "Verify every token before the request reaches a tool: the signature against the issuer's keys, the issuer, the audience (this server's resource URI) and the expiry. The LumoAuth packages (mcp-fastmcp, mcp-typescript) do all four."
+	verifyFix := "Verify every token before the request reaches a tool: the signature against the issuer's keys, the issuer, the audience (this server's resource URI) and the expiry. The LumoAuth packages (lumoauth-fastmcp, @lumoauth/mcp) do all four."
 	resource := str(d.prm, "resource")
 	issuer := d.facts.Issuer
 	now := time.Now().Unix()

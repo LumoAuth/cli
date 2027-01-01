@@ -21,11 +21,19 @@ import (
 
 var migrateCmd = &cobra.Command{
 	Use:   "migrate",
-	Short: "Import users + clients from another identity provider",
-	Long: `Migrate from another IDP into the current LumoAuth organization. Each
-sub-command takes an export file from the source IDP and replays it
-against the LumoAuth Admin API. Idempotent — re-runs skip rows that
-already exist.`,
+	Short: "Assess a user export of another identity provider, or import its users",
+	Long: `Work with a user export of another identity provider.
+
+  lumo migrate assess   Reports what an export of Auth0 or Clerk holds. It
+                        needs no account, sends no request and writes no file.
+  lumo migrate auth0    Creates the users of an Auth0 export in the current
+                        LumoAuth organization through the Admin API. A second
+                        run skips the users that already exist.
+
+You do not have to move your users. LumoAuth can accept the tokens of your
+identity provider as proof of the user that an agent acts for. The feature
+is called "Users from your identity provider". 'lumo migrate assess'
+describes both ways.`,
 }
 
 var migrateAuth0Cmd = &cobra.Command{

@@ -12,11 +12,14 @@ import (
 
 // CLI-14: the product term is "organization". No string that the CLI shows
 // (help, output, errors) says "tenant". Allowed: the settings area alias
-// "tenant" (an argument people type, kept so that scripts keep working) and
-// the name of the `tenant` field of the webhook envelope.
+// "tenant" (an argument people type, kept so that scripts keep working), the
+// name of the `tenant` field of the webhook envelope, and the placeholder
+// {tenant-id} in the issuer form of Microsoft Entra ID: that is Microsoft's
+// name for a directory of theirs, and the server's preset spells it so.
 func TestNoTenantInUserVisibleText(t *testing.T) {
 	allowed := func(s string) bool {
-		return s == "tenant" || strings.Contains(s, "{event, timestamp, tenant,")
+		return s == "tenant" || strings.Contains(s, "{event, timestamp, tenant,") ||
+			strings.HasPrefix(s, "https://login.microsoftonline.com/{tenant-id}/")
 	}
 	files, err := filepath.Glob("*.go")
 	if err != nil {

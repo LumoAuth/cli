@@ -10,17 +10,18 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var devCmd = &cobra.Command{
-	Use:   "dev",
-	Short: "Manage ephemeral sandbox organizations (Neon-branch style)",
-	Long: `Spawn and tear down sandbox organizations for branch previews and PR
-environments. Each sandbox is a separate organization with its own slug
-and TTL: 24 hours by default, 7 days at most. A sandbox is deleted
+// `lumo sandbox` manages sandbox organizations. Until 2027 the command was
+// `lumo dev`; that name now belongs to `npx lumoauth dev`, which runs a local
+// demo. `lumo dev` keeps working as a hidden alias that names the new command.
+
+const sandboxLongHelp = `Start and delete sandbox organizations for branch previews and pull
+request environments. Each sandbox is a separate organization with its own
+slug and lifetime: 24 hours by default, 7 days at most. A sandbox is deleted
 automatically after it expires.
 
 A new sandbox holds an administrator role, a signing key, a Starter App
 client and one API key that can administer it. It holds no user who can
-sign in. 'lumo dev start' saves the API key as a profile named after the
+sign in. 'lumo sandbox start' saves the API key as a profile named after the
 sandbox (in ~/.lumoauth/credentials.yaml), so every command works with
 --org <sandbox-slug>, for example to add users:
 
@@ -28,55 +29,90 @@ sandbox (in ~/.lumoauth/credentials.yaml), so every command works with
 
 Your own login or API key does not reach into a sandbox, and the sandbox
 key reaches nothing outside it. The key ends with the sandbox, and
-'lumo dev stop' removes the saved profile. With -o json (the default
-when the output is piped) 'lumo dev start' prints the server's answer,
+'lumo sandbox stop' removes the saved profile. With -o json (the default
+when the output is piped) 'lumo sandbox start' prints the server's answer,
 which contains the key in data.api_key: this is the only time it is shown.
 
 A sandbox uses the plan of the organization that created it and cannot
 create sandboxes itself.
 
-Spawning needs the Developer sandboxes add-on ($199/month, Business plan).
-Without it 'lumo dev start' answers 403 feature_not_in_plan and names the
-billing page where an organization admin can add it; 'list' and 'stop'
-keep working so existing sandboxes can always be torn down.
+Starting a sandbox needs the Developer sandboxes add-on ($199/month,
+Business plan). Without it 'lumo sandbox start' answers 403
+feature_not_in_plan and names the billing page where an organization
+administrator can add it. 'list' and 'stop' keep working, so you can always
+delete the sandboxes that exist.
+
+To try LumoAuth on your own computer with a demo MCP server, run
+'npx lumoauth dev'. That command is another tool and needs no sandbox.
 
 Common workflows:
-  lumo dev start --name pr-1234        # spawn for a PR
-  lumo dev list                        # see what's running
-  lumo dev stop sandbox-pr-1234-abc123 # tear down before merge`,
-}
+  lumo sandbox start --name pr-1234        # start one for a pull request
+  lumo sandbox list                        # see which sandboxes exist
+  lumo sandbox stop sandbox-pr-1234-abc123 # delete it before the merge`
 
 var (
 	devStartName string
 	devStartTTL  int
 )
 
-var devStartCmd = &cobra.Command{
-	Use:   "start",
-	Short: "Spawn a new sandbox organization and save its API key",
-	RunE:  runDevStart,
+// sandboxRenamedNote is the one line that the old name prints on stderr.
+func sandboxRenamedNote(sub string) string {
+	return fmt.Sprintf("Note: 'lumo dev %s' is now 'lumo sandbox %s'. The old name still works.", sub, sub)
 }
 
-var devStopCmd = &cobra.Command{
-	Use:   "stop <slug>",
-	Short: "Tear down a sandbox organization and remove its saved API key",
-	Args:  cobra.ExactArgs(1),
-	RunE:  runDevStop,
+// newSandboxCmd builds the command tree once under each name. The tree of
+// the old name is hidden and prints the note before it runs.
+func newSandboxCmd(name string, renamed bool) *cobra.Command {
+	run := func(sub string, fn func(*cobra.Command, []string) error) func(*cobra.Command, []string) error {
+		if !renamed {
+			return fn
+		}
+		return func(cmd *cobra.Command, args []string) error {
+			fmt.Fprintln(os.Stderr, sandboxRenamedNote(sub))
+			return fn(cmd, args)
+		}
+	}
+	root := &cobra.Command{
+		Use:   name,
+		Short: "Manage sandbox organizations for pull requests and tests",
+		Long:  sandboxLongHelp,
+	}
+	if renamed {
+		root.Hidden = true
+		root.Short = "Renamed to 'lumo sandbox'"
+		root.Long = "'lumo dev' is now 'lumo sandbox'. The old name still works and takes the same\nsub-commands and flags.\n\n" + sandboxLongHelp
+	}
+	start := &cobra.Command{
+		Use:   "start",
+		Short: "Start a new sandbox organization and save its API key",
+		RunE:  run("start", runDevStart),
+	}
+	start.Flags().StringVar(&devStartName, "name", "", "Optional name suffix (becomes part of the slug)")
+	start.Flags().IntVar(&devStartTTL, "ttl-hours", 24, "Lifetime of the sandbox in hours (168 at most)")
+	stop := &cobra.Command{
+		Use:   "stop <slug>",
+		Short: "Delete a sandbox organization and remove its saved API key",
+		Args:  cobra.ExactArgs(1),
+		RunE:  run("stop", runDevStop),
+	}
+	list := &cobra.Command{
+		Use:     "list",
+		Aliases: []string{"ls"},
+		Short:   "List your active sandbox organizations",
+		RunE:    run("list", runDevList),
+	}
+	root.AddCommand(start, stop, list)
+	return root
 }
 
-var devListCmd = &cobra.Command{
-	Use:     "list",
-	Aliases: []string{"ls"},
-	Short:   "List your active sandbox organizations",
-	RunE:    runDevList,
-}
+var (
+	sandboxCmd = newSandboxCmd("sandbox", false)
+	// devCmd is the earlier name of sandboxCmd.
+	devCmd = newSandboxCmd("dev", true)
+)
 
 func init() {
-	devStartCmd.Flags().StringVar(&devStartName, "name", "", "Optional name suffix (becomes part of the slug)")
-	devStartCmd.Flags().IntVar(&devStartTTL, "ttl-hours", 24, "Sandbox TTL in hours (max 168)")
-
-	devCmd.AddCommand(devStartCmd, devStopCmd, devListCmd)
-	rootCmd.AddCommand(devCmd)
+	rootCmd.AddCommand(sandboxCmd, devCmd)
 }
 
 type sandboxRow struct {
@@ -158,7 +194,7 @@ func runDevStart(cmd *cobra.Command, args []string) error {
 	fmt.Fprintln(os.Stderr)
 	if out.Data.APIKey == "" {
 		fmt.Fprintln(os.Stderr, "The server returned no API key for this sandbox, so this CLI cannot manage it.")
-		fmt.Fprintf(os.Stderr, "Tear down with: lumo dev stop %s\n", out.Data.Slug)
+		fmt.Fprintf(os.Stderr, "Tear down with: lumo sandbox stop %s\n", out.Data.Slug)
 		return nil
 	}
 	if saved {
@@ -170,7 +206,7 @@ func runDevStart(cmd *cobra.Command, args []string) error {
 	fmt.Fprintf(os.Stderr, "  lumo --org %s users list\n", out.Data.Slug)
 	fmt.Fprintf(os.Stderr, "  lumo --org %s apps list\n", out.Data.Slug)
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintf(os.Stderr, "Tear down with: lumo dev stop %s\n", out.Data.Slug)
+	fmt.Fprintf(os.Stderr, "Tear down with: lumo sandbox stop %s\n", out.Data.Slug)
 	return nil
 }
 

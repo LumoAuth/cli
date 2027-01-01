@@ -34,6 +34,10 @@ var mcpDoctorCmd = &cobra.Command{
 	Long: `Check the authorization of an MCP server the way a client meets it, and
 name the first step that fails together with the fix.
 
+The command needs no LumoAuth account and no 'lumo login'. It checks the MCP
+server of any vendor, with any authorization server: steps 1 to 6 and the
+first three refusals of step 8 send no credential.
+
 <resource-url> is the address that clients use. The checks, in order:
 
   1. The address answers, over TLS.
@@ -54,23 +58,26 @@ name the first step that fails together with the fix.
      key, and (with --check-expiry) an expired token.
   9. tools/list with the good token.
 
-Steps 1 to 6 and the first three refusals need no credential. Steps 7 to 9
-need a token. Give the run one of these:
+Step 7, the other refusals of step 8 and step 9 need a token. Without one
+they are reported as skipped, and the status of the run does not change.
+Give the run one of these:
 
-  --agent <agent-id>   The CLI requests the token as that agent: with the
-                       key of an agent that was enrolled on this machine
-                       ('lumo agents enroll'), with the agent's client
-                       secret from LUMOAUTH_AGENT_CLIENT_SECRET, or with a
-                       token that the Admin API mints. When the server
-                       requires DPoP, the minted token is bound to a key
-                       that exists only for this run.
   --interactive        You sign in through the browser, as a person does in
-                       an MCP client (authorization code with PKCE). A
-                       LumoAuth organization that accepts Client ID Metadata
+                       an MCP client (authorization code with PKCE). It
+                       works with any authorization server. A LumoAuth
+                       organization that accepts Client ID Metadata
                        Documents publishes a client for this CLI, and the
                        run uses it. Otherwise the run registers a client
                        when the authorization server registers clients
                        openly, and else it needs --client-id.
+  --agent <agent-id>   For a server behind LumoAuth. The CLI requests the
+                       token as that agent: with the key of an agent that
+                       was enrolled on this machine ('lumo agents enroll'),
+                       with the agent's client secret from
+                       LUMOAUTH_AGENT_CLIENT_SECRET, or with a token that
+                       the Admin API mints. When the server requires DPoP,
+                       the minted token is bound to a key that exists only
+                       for this run.
 
 The last part compares the server's settings with Claude Code, Claude.ai
 connectors, ChatGPT connectors, Cursor, VS Code with Copilot, Windsurf and
@@ -80,8 +87,10 @@ says "not verified".
 
 The command prints no token, key or secret. It exits with status 1 when a
 check fails; warnings and skipped checks do not change the status.`,
-	Example: `  lumo mcp doctor "$(lumo mcp servers list -o json | jq -r '.data[0].endpoint_url')"
-  lumo mcp doctor http://localhost:3000/mcp --json
+	Example: `  lumo mcp doctor http://localhost:3000/mcp
+  lumo mcp doctor https://mcp.example.com/mcp --json
+  lumo mcp doctor https://mcp.example.com/mcp --interactive
+  lumo mcp doctor "$(lumo mcp servers list -o json | jq -r '.data[0].endpoint_url')"
   lumo mcp doctor https://mcp.example.com/mcp --agent "$(lumo agents enrollments -o json | jq -r '.[0].agent_id')"`,
 	Args: cobra.ExactArgs(1),
 	RunE: runMcpDoctor,
@@ -222,7 +231,7 @@ func runMcpDoctor(cmd *cobra.Command, args []string) error {
 	if agentID != "" && interactive {
 		return fmt.Errorf("pass --agent or --interactive, not both")
 	}
-	d.noToken = fmt.Sprintf("Run the command again with a token source: lumo mcp doctor %s --agent <agent-id> (any agent of the organization; an agent enrolled on this machine with 'lumo agents enroll' needs no Admin API credential), or --interactive to sign in through the browser.", d.target)
+	d.noToken = fmt.Sprintf("Run the command again with a token source: lumo mcp doctor %s --interactive to sign in through the browser (any authorization server), or --agent <agent-id> for a server behind LumoAuth (any agent of the organization; an agent enrolled on this machine with 'lumo agents enroll' needs no Admin API credential).", d.target)
 	switch {
 	case agentID != "":
 		d.tokenFor = func(resource, scope string, requireDpop bool) (*mcpToken, error) {

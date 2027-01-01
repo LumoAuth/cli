@@ -68,7 +68,7 @@ type Credentials struct {
 	// disabled (--insecure, or a local/private dev URL). It applies only to
 	// requests to this profile's own BaseURL — see InsecureFor.
 	Insecure bool `yaml:"insecure,omitempty"`
-	// APIKey is the API key of a sandbox that `lumo dev start` created. Such
+	// APIKey is the API key of a sandbox that `lumo sandbox start` created. Such
 	// a profile is named after the sandbox's slug, holds no login token, and
 	// ExpiresAt is when the sandbox (and with it the key) ends. The key is
 	// used for commands that address that organization — see OrgAPIKey.
@@ -355,7 +355,7 @@ func DeleteProfile(name string) error {
 	return SaveStore(store)
 }
 
-// IsSandboxKey reports whether this is a profile written by `lumo dev start`:
+// IsSandboxKey reports whether this is a profile written by `lumo sandbox start`:
 // an API key for one sandbox and no login token.
 func (c *Credentials) IsSandboxKey() bool {
 	return c != nil && c.APIKey != "" && !c.HasToken()

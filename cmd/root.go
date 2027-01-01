@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 
 	"github.com/lumoauth/cli/internal/client"
 	"github.com/lumoauth/cli/internal/config"
@@ -40,14 +41,21 @@ const (
 // rootCmd represents the base command.
 var rootCmd = &cobra.Command{
 	Use:   "lumo",
-	Short: "LumoAuth CLI — manage your organization's identity infrastructure",
-	Long: `LumoAuth CLI manages one organization at a time: users, roles, groups,
-OAuth apps, AI agents, webhooks, audit logs, permissions, settings, sessions.
+	Short: "LumoAuth CLI: control what your agents may do, and manage your organization",
+	Long: `LumoAuth CLI manages one organization at a time: its AI agents and MCP
+servers, the rules and limits for them, the requests that wait for a person,
+and the users, applications, roles, settings and audit logs around them.
 
 Get started:
+  lumo init                       create a starter: an agent or an MCP server
   lumo login --org acme-corp      browser sign-in (OAuth 2.0 device flow)
-  lumo doctor                     check credentials, scopes and connectivity
-  lumo users list                 any resource command; -o json for scripts
+  lumo next                       your next step, and why a request was refused
+  lumo agents list                any resource command; -o json for scripts
+
+No account needed:
+  lumo mcp doctor <url>           check the authorization of any MCP server
+  lumo migrate assess --from auth0 --file users.json
+                                  report on an export of another identity provider
 
 Credentials (both are stateless: no cookie, sent on every call):
   • lumo login      a per-user token that carries the 'admin' scope by default;
@@ -73,8 +81,60 @@ Exit codes: 0 ok · 1 error · 2 auth · 3 not found · 4 invalid input · 5 rat
 	},
 }
 
+// The groups of `lumo --help`, in the order in which they are shown. The
+// first group holds what a team reaches first: its agents and their tools.
+const (
+	groupAgents = "agents"
+	groupPeople = "people"
+	groupOrg    = "organization"
+	groupTool   = "tool"
+)
+
+var commandGroups = []*cobra.Group{
+	{ID: groupAgents, Title: "Agents and tools:"},
+	{ID: groupPeople, Title: "People and applications:"},
+	{ID: groupOrg, Title: "Organization:"},
+	{ID: groupTool, Title: "This tool:"},
+}
+
+// commandGroupOf names the group of every top-level command. A command that
+// is missing here fails TestEveryTopLevelCommandHasAHelpGroup.
+var commandGroupOf = map[string]string{
+	"agents": groupAgents, "mcp": groupAgents, "approvals": groupAgents, "limits": groupAgents,
+	"records": groupAgents, "jit": groupAgents, "tether": groupAgents, "next": groupAgents,
+	"attention": groupAgents, "init": groupAgents,
+
+	"users": groupPeople, "groups": groupPeople, "roles": groupPeople, "permissions": groupPeople,
+	"identities": groupPeople, "apps": groupPeople, "sessions": groupPeople, "tokens": groupPeople,
+	"mfa": groupPeople, "social": groupPeople,
+
+	"org": groupOrg, "settings": groupOrg, "logs": groupOrg, "webhooks": groupOrg,
+	"tunnel": groupOrg, "sandbox": groupOrg, "dev": groupOrg, "migrate": groupOrg, "api": groupOrg,
+
+	"login": groupTool, "logout": groupTool, "whoami": groupTool, "doctor": groupTool,
+	"profile": groupTool, "config": groupTool, "upgrade": groupTool, "version": groupTool,
+	"completion": groupTool, "help": groupTool,
+}
+
+var groupCommandsOnce sync.Once
+
+// groupCommands puts every top-level command in its help group. It runs
+// before the first command, when every file has registered its commands.
+func groupCommands() {
+	groupCommandsOnce.Do(func() {
+		rootCmd.AddGroup(commandGroups...)
+		rootCmd.SetHelpCommandGroupID(groupTool)
+		for _, c := range rootCmd.Commands() {
+			if id, ok := commandGroupOf[c.Name()]; ok {
+				c.GroupID = id
+			}
+		}
+	})
+}
+
 // Execute runs the root command.
 func Execute() {
+	groupCommands()
 	err := rootCmd.Execute()
 	if err == nil {
 		return
@@ -101,6 +161,10 @@ func reportError(p *output.Printer, err error, stderr io.Writer) {
 
 // errorHint returns the actionable next step for an error, if any.
 func errorHint(err error) string {
+	var own *ownHintError
+	if errors.As(err, &own) {
+		return own.hint
+	}
 	var apiErr *client.APIError
 	if errors.As(err, &apiErr) {
 		return apiErr.Hint()
